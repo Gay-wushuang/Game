@@ -17,7 +17,21 @@ public partial class CardTile : Button
         foreach (var child in GetChildren()) child.QueueFree();
         Flat = false;
         ClipText = true; TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
-        if (showBack) { Text = small ? "◆" : "◆\n卡背"; TooltipText = "敌方手牌"; }
+        if (showBack)
+        {
+            Text = "";
+            TooltipText = "敌方手牌";
+            var back = new TextureRect
+            {
+                Texture = GD.Load<Texture2D>("res://assets/art/cards/templates/card_back_common.png"),
+                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+                TextureFilter = TextureFilterEnum.Nearest,
+                MouseFilter = MouseFilterEnum.Ignore
+            };
+            AddChild(back);
+            back.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        }
         else
         {
             var kind = Card.Definition.card_kind == CardDefinition.CardKind.Passive ? "被动" : "主动";

@@ -54,7 +54,7 @@ theme_override_constants/separation = 8
 
 [node name="Title" type="Label" parent="Comparison/ReferenceColumn"]
 layout_mode = 2
-text = "旧数值美术参考（AP 2 / 三星）"
+text = "美术参考（AP 1）"
 horizontal_alignment = 1
 
 [node name="Reference" type="TextureRect" parent="Comparison/ReferenceColumn"]

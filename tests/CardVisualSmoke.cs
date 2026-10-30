@@ -42,6 +42,23 @@ public partial class CardVisualSmoke : Node
             Check(visual.GetNode<Label>("CardName").Text == "运行时暴力手段", "卡名未绑定CardDefinition.display_name");
             Check(visual.GetNode<Control>("Stars").GetChildCount() == 2, "星级未绑定CardDefinition.rarity");
 
+            instance.RuntimeCostModifier = 2;
+            visual.Bind(instance);
+            Check(visual.GetNode<Label>("APValue").Text == "3", "运行时费用修正没有显示在AP标签");
+            instance.RuntimeCostOverride = 0;
+            visual.Bind(instance);
+            Check(visual.GetNode<Label>("APValue").Text == "0", "运行时费用覆盖没有显示在AP标签");
+            instance.RuntimeCostModifier = 0;
+            instance.RuntimeCostOverride = -1;
+
+            var backTile = GD.Load<PackedScene>("res://scenes/components/card_tile.tscn").Instantiate<CardTile>();
+            viewport.AddChild(backTile);
+            backTile.Setup(instance, showBack: true);
+            var back = backTile.GetChildren().OfType<TextureRect>().Single();
+            Check(back.Texture?.GetSize() == CardVisual.NativeSize, "通用卡背不是192×244");
+            Check(back.StretchMode == TextureRect.StretchModeEnum.KeepAspectCentered, "卡背未保持原始比例");
+            Check(back.TextureFilter == CanvasItem.TextureFilterEnum.Nearest, "卡背未使用Nearest过滤");
+            Check(backTile.Text == "", "卡背仍显示文字占位");
             var tile = GD.Load<PackedScene>("res://scenes/components/card_tile.tscn").Instantiate<CardTile>();
             viewport.AddChild(tile);
             tile.Setup(instance);
