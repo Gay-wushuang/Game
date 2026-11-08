@@ -19,11 +19,43 @@ public partial class BattleUiScreenshotCapture : Node
             var viewport = new SubViewport
             {
                 Size = new Vector2I(1920, 1080),
-                RenderTargetUpdateMode = SubViewport.UpdateMode.Always
+                RenderTargetUpdateMode = SubViewport.UpdateMode.Always,
+                GuiEmbedSubwindows = true
             };
             AddChild(viewport);
-            viewport.AddChild(GD.Load<PackedScene>("res://scenes/training_arena.tscn").Instantiate<TrainingArena>());
+            var arena = GD.Load<PackedScene>("res://scenes/training_arena.tscn").Instantiate<TrainingArena>();
+            viewport.AddChild(arena);
             for (var frame = 0; frame < 6; frame++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            if (arguments.Contains("--units"))
+            {
+                arena.GetNode<CheckButton>("%DummyMode").ButtonPressed = true;
+                arena.GetNode<Button>("%HeroBag").EmitSignal(Button.SignalName.Pressed);
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                arena.GetNode<VBoxContainer>("%HeroList").GetChildren().OfType<Button>().First(button => button.Text.Contains("荆铁")).EmitSignal(Button.SignalName.Pressed);
+                arena.GetNode<HBoxContainer>("%AllyRow").GetChild<UnitSlot>(0).Activate();
+                await ToSignal(GetTree().CreateTimer(.6), SceneTreeTimer.SignalName.Timeout);
+                if (arguments.Contains("--passive"))
+                {
+                    var tile = arena.GetNode<HandFan>("%Hand").GetChildren().OfType<CardTile>().First(card => card.Card.Definition.card_kind == CardDefinition.CardKind.Passive);
+                    tile.EmitSignal(Button.SignalName.Pressed);
+                    await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                    tile.EmitSignal(Button.SignalName.Pressed);
+                    await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                    arena.GetNode<PassiveGate>("%PassiveGate").EmitSignal(Control.SignalName.GuiInput, new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = true });
+                    await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                }
+                if (arguments.Contains("--card"))
+                {
+                    arena.GetNode<HandFan>("%Hand").GetChildren().OfType<CardTile>().First().EmitSignal(Button.SignalName.Pressed);
+                    await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                }
+                if (arguments.Contains("--target"))
+                {
+                    arena.GetNode<HBoxContainer>("%AllyRow").GetChild<UnitSlot>(0).Activate();
+                    arena.GetNode<HBoxContainer>("%EnemyRow").GetChild<UnitSlot>(0).Activate();
+                    await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                }
+            }
             var image = viewport.GetTexture().GetImage();
             if (outputSize != viewport.Size) image.Resize(outputSize.X, outputSize.Y, Image.Interpolation.Nearest);
             var error = image.SavePng(output);

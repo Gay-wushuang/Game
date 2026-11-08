@@ -11,6 +11,8 @@ public partial class CardVisual : Control
     private string _previewCardName = "卡牌名称";
     private int _previewActionPointCost = 2;
     private int _previewStars;
+    private CardStateOverlay? _stateOverlay;
+    private bool _stateHovered, _stateSelected, _stateDisabled;
 
     [ExportCategory("视觉资源")]
     [Export]
@@ -61,6 +63,7 @@ public partial class CardVisual : Control
         CustomMinimumSize = NativeSize;
         TextureFilter = TextureFilterEnum.Nearest;
         MouseFilter = MouseFilterEnum.Ignore;
+        EnsureStateOverlay();
         Refresh();
     }
 
@@ -77,6 +80,21 @@ public partial class CardVisual : Control
     public void SetActionPointCost(int value) { _previewActionPointCost = value; Refresh(); }
     public void SetStars(int stars) { _previewStars = Mathf.Clamp(stars, 0, 6); Refresh(); }
 
+    public void SetVisualState(bool hovered, bool selected, bool disabled)
+    {
+        _stateHovered = hovered; _stateSelected = selected; _stateDisabled = disabled;
+        EnsureStateOverlay();
+        _stateOverlay?.SetState(hovered, selected, disabled);
+    }
+
+    private void EnsureStateOverlay()
+    {
+        if (_stateOverlay != null || !IsInsideTree()) return;
+        _stateOverlay = new CardStateOverlay { Name = "StateOverlay", MouseFilter = MouseFilterEnum.Ignore };
+        AddChild(_stateOverlay);
+        _stateOverlay.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        _stateOverlay.SetState(_stateHovered, _stateSelected, _stateDisabled);
+    }
     private void Refresh()
     {
         if (!IsInsideTree()) return;

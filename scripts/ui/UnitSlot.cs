@@ -38,7 +38,7 @@ public partial class UnitSlot : Control
         _selectionHighlight.Visible = false;
         _targetHighlight.Visible = false;
         _classIcon.Visible = Unit != null && _selected;
-        _hpText.Visible = Unit != null && (_selected || _preview.Length > 0);
+        _hpText.Visible = Unit != null;
         _portrait.SelfModulate = _selected ? new Color(1.2f, 1.2f, 1.2f) : _hovered ? new Color(1.1f, 1.1f, 1.1f) : Colors.White;
         QueueRedraw();
     }
@@ -47,6 +47,23 @@ public partial class UnitSlot : Control
     {
         var target = _dragTarget || _preview.Length > 0;
         var placement = _placement && Unit?.Alive != true;
+        var sideColor = Side == "enemy" ? new Color(.71f, .32f, .42f) : new Color(.38f, .65f, .75f);
+        var frame = new Rect2(1, 1, Size.X - 2, Size.Y - 2);
+        DrawRect(frame, new Color(.075f, .095f, .13f, .88f));
+        DrawRect(frame, sideColor, false, 2);
+        foreach (var corner in new[] { Vector2.Zero, Vector2.Right, Vector2.Down, Vector2.One }) {
+            var point = new Vector2(10 + corner.X * (Size.X - 20), 10 + corner.Y * (Size.Y - 20));
+            DrawLine(point, point + new Vector2(corner.X == 0 ? 12 : -12, 0), sideColor, 1);
+            DrawLine(point, point + new Vector2(0, corner.Y == 0 ? 12 : -12), sideColor, 1);
+        }
+        var canvas = new Rect2((Size.X - 128) / 2, 12, 128, 160);
+        DrawRect(canvas, new Color(.045f, .06f, .085f, .65f));
+        DrawRect(canvas, new Color(sideColor.R, sideColor.G, sideColor.B, .23f), false, 1);
+        if (Unit == null) {
+            var center = canvas.GetCenter();
+            DrawArc(center, 23, 0, Mathf.Tau, 32, new Color(sideColor.R, sideColor.G, sideColor.B, .4f), 1);
+            if (Side == "ally") { DrawLine(center + new Vector2(-10, 0), center + new Vector2(10, 0), sideColor); DrawLine(center + new Vector2(0, -10), center + new Vector2(0, 10), sideColor); }
+        }
         if (!_selected && !target && !placement && !(_hovered && Unit != null)) return;
         var color = target ? new Color(1, .75f, .25f) : new Color(.49f, .9f, 1);
         if (!_selected && !target) color.A = placement ? .65f : .22f;
@@ -112,7 +129,7 @@ public partial class UnitSlot : Control
         var empty = Unit == null;
         var portrait = empty ? null : ResolvePortrait(Unit!);
         _portrait.Visible = portrait != null;
-        _portraitPlaceholder.Visible = !empty && portrait == null;
+        _portraitPlaceholder.Visible = portrait == null;
         _hpBar.Visible = !empty;
         _hpText.Visible = !empty;
         _classIcon.Visible = !empty;
@@ -124,7 +141,7 @@ public partial class UnitSlot : Control
 
         if (empty)
         {
-            _portraitPlaceholder.Text = Side == "ally" ? "＋\n空位" : "空位";
+            _portraitPlaceholder.Text = "空位";
             _info.Text = "";
             _classIcon.Text = "";
             _status.Text = "";
@@ -138,7 +155,7 @@ public partial class UnitSlot : Control
         _portraitPlaceholder.Text = $"◆\n{unit.Name}";
         _hpBar.MaxValue = Math.Max(1, unit.MaxHp);
         _hpBar.Value = Math.Clamp(unit.Hp, 0, unit.MaxHp);
-        _hpText.Text = $"HP {unit.Hp}/{unit.MaxHp}";
+        _hpText.Text = $"HP {unit.Hp}/{unit.MaxHp}  ·  ★{unit.Star}";
         _classIcon.Text = $"{ClassMark(unit.Type)}　★{unit.Star}";
         _info.Text = unit.Alive
             ? (string.IsNullOrEmpty(_preview) ? "" : $"预计：{_preview}")

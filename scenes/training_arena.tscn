@@ -39,7 +39,7 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
-color = Color(0.035, 0.066, 0.11, 1)
+color = Color(0.045, 0.052, 0.075, 1)
 
 [node name="Margin" type="MarginContainer" parent="." unique_id=92394452]
 layout_mode = 1
@@ -82,7 +82,7 @@ custom_minimum_size = Vector2(600, 48)
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_stretch_ratio = 1.5
-theme_override_colors/font_color = Color(0.45, 0.84, 1, 1)
+theme_override_colors/font_color = Color(0.87, 0.88, 0.91, 1)
 text = "当前步骤：从英雄卡包选择英雄部署"
 horizontal_alignment = 1
 vertical_alignment = 1
@@ -127,11 +127,7 @@ layout_mode = 2
 
 [node name="FactionText" type="Label" parent="Margin/Root/MainRow/LeftSidebar/LeftMargin/LeftContent/FactionPanel" unique_id=2033148363]
 layout_mode = 2
-text = "◆　敌方 ↑
-
-VS
-
-◇　我方 ↓"
+text = "◆　敌方 ↑\nVS\n◇　我方 ↓"
 horizontal_alignment = 1
 vertical_alignment = 1
 

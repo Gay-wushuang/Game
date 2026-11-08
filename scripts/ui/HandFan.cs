@@ -47,6 +47,7 @@ public partial class HandFan : Control
             var x = start + spread * index;
             if (_hovered >= 0) x += index < _hovered ? -28f : index > _hovered ? 28f : 0f;
             else if (_selected >= 0) x += index < _selected ? -18f : index > _selected ? 18f : 0f;
+            if (card is CardTile tile) tile.SetSelectedVisual(index == _selected);
             var active = index == _hovered || (_hovered < 0 && index == _selected);
             var formalPixelCard = HasFormalVisual(card);
             var curvedOffset = Mathf.Min(20f, distance * distance * 1.6f);

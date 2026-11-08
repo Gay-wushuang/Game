@@ -18,11 +18,23 @@ public partial class TurnControl : Control
         _button = GetNode<Button>("%EndTurnButton");
         _ringMaterial = (ShaderMaterial)GetNode<TextureRect>("%ApLightLayer").Material;
         _suggestedOverlay = GetNode<TextureRect>("%SuggestedOverlay");
+        GetNode<TextureRect>("BaseTexture").Visible = false;
+        GetNode<TextureRect>("ApLightLayer").Visible = false;
         var transparent = new StyleBoxEmpty();
         foreach (var state in new[] { "normal", "hover", "pressed", "disabled", "focus" })
             _button.AddThemeStyleboxOverride(state, transparent);
         SetProcess(true);
         UpdateVisuals();
+    }
+
+    public override void _Draw()
+    {
+        var center = Size / 2;
+        var radius = Mathf.Min(Size.X, Size.Y) * .46f;
+        DrawCircle(center, radius, new Color(.065f, .07f, .10f));
+        DrawArc(center, radius, 0, Mathf.Tau, 96, new Color(.32f, .37f, .42f), 9);
+        DrawArc(center, radius, -Mathf.Pi / 2, -Mathf.Pi / 2 + Mathf.Tau * LitSegments / SegmentCount, 96, new Color(.79f, .31f, .44f), 7);
+        DrawArc(center, radius - 13, 0, Mathf.Tau, 96, new Color(.54f, .29f, .38f), 1);
     }
 
     public override void _Process(double delta)
@@ -52,9 +64,10 @@ public partial class TurnControl : Control
     private void UpdateVisuals()
     {
         _actionPoints.Text = $"AP {Current}/{Maximum}";
+        QueueRedraw();
         _ringMaterial.SetShaderParameter("progress", LitSegments / (float)SegmentCount);
         _ringMaterial.SetShaderParameter("disabled", _button.Disabled);
-        _ringMaterial.SetShaderParameter("active_color", Suggested ? new Color(.38f, .83f, .92f, 1f) : new Color(.196f, .784f, .949f, 1f));
+        _ringMaterial.SetShaderParameter("active_color", Suggested ? new Color(.38f, .83f, .92f, 1f) : new Color(.79f, .31f, .44f, 1f));
         _suggestedOverlay.Visible = Suggested && !_button.Disabled;
         Modulate = _button.Disabled ? new Color(.62f, .65f, .68f, .72f) : Colors.White;
     }

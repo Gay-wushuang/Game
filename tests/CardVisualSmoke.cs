@@ -35,6 +35,17 @@ public partial class CardVisualSmoke : Node
                 Check(error == Error.Ok, $"预览截图保存失败：{error}");
             }
 
+            var catalog = CardCatalog.Load();
+            foreach (var expected in new[] { (id: "card_miracle_heal", name: "妙手回春", stars: 1), (id: "card_violent_means", name: "暴力手段", stars: 2) })
+            {
+                var realDefinition = catalog.First(card => card.id.ToString() == expected.id);
+                var realInstance = new CardInstance(realDefinition);
+                Check(realInstance.CurrentCost() == 1, expected.name + "真实数据的基础AP不是1");
+                visual.Bind(realInstance);
+                Check(visual.GetNode<Label>("APValue").Text == "1", expected.name + "真实数据绑定AP错误");
+                Check(visual.GetNode<Label>("CardName").Text == expected.name, expected.name + "真实数据名称错误");
+                Check(visual.GetNode<Control>("Stars").GetChildCount() == expected.stars, expected.name + "真实数据星级错误");
+            }
             var definition = new CardDefinition { id = "card_violent_means", display_name = "运行时暴力手段", action_cost = 1, rarity = 2 };
             var instance = new CardInstance(definition);
             visual.Bind(instance);
@@ -65,6 +76,21 @@ public partial class CardVisualSmoke : Node
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             Check(tile.GetChildren().OfType<CardVisual>().Any(), "CardTile未按card_id装入正式CardVisual");
             Check(tile.CustomMinimumSize == CardVisual.NativeSize, "CardTile未采用192×244最小尺寸");
+            var overlay = tile.GetChildren().OfType<CardVisual>().Single().GetNode<CardStateOverlay>("StateOverlay");
+            tile.EmitSignal(Control.SignalName.MouseEntered);
+            Check(overlay.IsHovered, "悬停状态未传递到视觉层");
+            tile.EmitSignal(Control.SignalName.MouseExited);
+            Check(!overlay.IsHovered, "离开后悬停状态未清除");
+            tile.SetSelectedVisual(true);
+            Check(overlay.IsSelected, "选中状态未传递到视觉层");
+            tile.Disabled = true;
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            Check(overlay.IsDisabled, "禁用状态未传递到视觉层");
+            tile.Disabled = false;
+            tile.SetSelectedVisual(false);
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            Check(!overlay.IsSelected && !overlay.IsDisabled, "状态未复位");
             Check(tile.SizeFlagsHorizontal == Control.SizeFlags.ShrinkCenter, "正面CardTile仍会被Grid横向拉伸");
             tile.Size = new Vector2(300, 300);
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
@@ -92,6 +118,9 @@ public partial class CardVisualSmoke : Node
             }
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            hand.SetSelected(0);
+            Check(hand.GetChild<CardTile>(0).GetChildren().OfType<CardVisual>().Single().GetNode<CardStateOverlay>("StateOverlay").IsSelected, "手牌选择未传递到组件");
+            hand.SetSelected(-1);
             Check(hand.GetChildren().OfType<CardTile>().All(card => Mathf.IsZeroApprox(card.Rotation)), "正式像素卡在手牌区仍被旋转扭曲");
             Check(hand.GetChildren().OfType<CardTile>().All(card => card.Position == card.Position.Round()), "正式像素卡未对齐整数像素");
             Check(hand.GetChildren().OfType<CardTile>().All(card => card.Position.Y >= 0 && card.Position.Y + card.Size.Y <= hand.Size.Y), "正式卡面仍被HandFan裁剪");

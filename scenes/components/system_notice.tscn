@@ -6,12 +6,12 @@
 bg_color = Color(0.03, 0.05, 0.08, 0.6)
 
 [sub_resource type="StyleBoxFlat" id="PanelStyle"]
-bg_color = Color(1, 1, 1, 0.08)
+bg_color = Color(0.055, 0.065, 0.085, 0.97)
 border_width_left = 1
 border_width_top = 1
 border_width_right = 1
 border_width_bottom = 1
-border_color = Color(1, 1, 1, 0.35)
+border_color = Color(0.55, 0.59, 0.64, 0.65)
 corner_radius_top_left = 8
 corner_radius_top_right = 8
 corner_radius_bottom_right = 8
@@ -89,7 +89,7 @@ anchor_right = 1.0
 offset_bottom = 6.0
 grow_horizontal = 2
 mouse_filter = 2
-color = Color(1, 0.27451, 0.333333, 0.8)
+color = Color(0.72, 0.13, 0.2, 1)
 
 [node name="Icon" type="Label" parent="CanvasLayer/Backdrop/Panel"]
 theme_type_variation = &"DisplayLabel"
@@ -104,6 +104,7 @@ grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
 theme_override_font_sizes/font_size = 40
+theme_override_colors/font_color = Color(0.86, 0.23, 0.29, 1)
 text = "◆"
 horizontal_alignment = 1
 vertical_alignment = 1
@@ -116,13 +117,16 @@ anchor_left = 0.5
 anchor_top = 0.5
 anchor_right = 0.5
 anchor_bottom = 0.5
-offset_top = 16.0
-offset_bottom = 64.0
+offset_left = -248.0
+offset_top = 8.0
+offset_right = 248.0
+offset_bottom = 76.0
 grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
 theme_override_font_sizes/font_size = 30
 text = "敬请期待"
+autowrap_mode = 2
 horizontal_alignment = 1
 vertical_alignment = 1
 

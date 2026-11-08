@@ -30,10 +30,33 @@ public partial class TrainingArena : Control
 		_slotScene = GD.Load<PackedScene>("res://scenes/components/unit_slot.tscn"); _cardScene = GD.Load<PackedScene>("res://scenes/components/card_tile.tscn");
 		_status = GetNode<Label>("%Status"); _hand = GetNode<HandFan>("%Hand"); _rightSidebar = GetNode<BattleRightSidebar>("%ContentHost"); _turnControl = GetNode<TurnControl>("%TurnControl"); _passiveGate = GetNode<PassiveGate>("%PassiveGate"); _passiveGate.DetailRequested += ShowCardDetail;
 		_battle.Events.Subscribe(BattleEvent.BattleEnded, HandleBattleEnd); BuildCardChoiceDialog();
-		ConnectControls(); CreateSlots(); ResetTraining(); _bgm = new BattleBgm(); AddChild(_bgm);
+		ApplyBattleVisuals(); ConnectControls(); CreateSlots(); ResetTraining(); _bgm = new BattleBgm(); AddChild(_bgm);
 		if (GameSaveManager.Instance.ConsumePendingLoad() is { } pendingSave) RestoreSave(pendingSave);
 		if (DisplayServer.GetName() != "headless") { AudioManager.Instance?.StopMusic(); AudioManager.Instance?.PlaySfx(GameSfx.Horn); _bgm.Start(); PlayShuffleAfterTransition(); }
 	}
+	private void ApplyBattleVisuals()
+	{
+		StyleBoxFlat Panel(Color fill, Color border, int radius = 7)
+		{
+			return new StyleBoxFlat { BgColor = fill, BorderColor = border, BorderWidthLeft = 1, BorderWidthTop = 1, BorderWidthRight = 1, BorderWidthBottom = 1, CornerRadiusTopLeft = radius, CornerRadiusTopRight = radius, CornerRadiusBottomLeft = radius, CornerRadiusBottomRight = radius, ContentMarginLeft = 0, ContentMarginTop = 0, ContentMarginRight = 0, ContentMarginBottom = 0 };
+		}
+		var dark = new Color(.065f, .075f, .10f, .96f);
+		var border = new Color(.35f, .40f, .47f, .9f);
+		var rose = new Color(.46f, .24f, .31f, .9f);
+		foreach (var path in new[] { "Margin/Root/MainRow/CenterColumn/Battlefield", "Margin/Root/MainRow/CenterColumn/HandArea", "Margin/Root/MainRow/RightSidebar", "Margin/Root/MainRow/LeftSidebar/LeftMargin/LeftContent/FactionPanel" })
+			GetNode<PanelContainer>(path).AddThemeStyleboxOverride("panel", Panel(dark, path.Contains("CenterColumn") ? rose : border));
+		var fieldMargin = GetNode<MarginContainer>("Margin/Root/MainRow/CenterColumn/Battlefield/BattleMargin");
+		var decoration = new BattleDecoration { ShowBehindParent = true };
+		fieldMargin.AddChild(decoration);
+		var commander = GetNode<PanelContainer>("Margin/Root/MainRow/RightSidebar/RightMargin/RightContent/ContentHost/CommanderOverview");
+		commander.AddThemeStyleboxOverride("panel", Panel(new Color(.065f, .08f, .105f), border));
+		var top = GetNode<MarginContainer>("Margin/Root/TopBar");
+		var backing = new Panel { MouseFilter = MouseFilterEnum.Ignore, ShowBehindParent = true };
+		backing.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+		backing.AddThemeStyleboxOverride("panel", Panel(new Color(.035f, .045f, .065f), border));
+		top.AddChild(backing);
+	}
+
 	public override void _ExitTree() => _cardResolver?.Dispose();
 	private void PlayShuffleAfterTransition()
 	{
@@ -215,7 +238,7 @@ public partial class TrainingArena : Control
 	private async void AllyChosen(UnitSlot slot)
 	{
 		if (_battle.IsFinished) return;
-		if (_pendingHero != null) { if (_playerDeployedThisTurn) { _status.Text = "本回合已经部署过英雄"; return; } if (slot.Unit?.Alive == true) { _status.Text = "该站位已有存活英雄"; return; } var hero = _pendingHero; slot.SetUnit(hero.Deploy()); _battle.SetSlotUnit("player", slot.SlotIndex, slot.Unit); _heroBag.Remove(hero); _battle.DecrementReserveHero("player"); _playerDeployedThisTurn = true; if (_leaderId == "") { _leaderId = hero.Definition.id.ToString(); _leaderTurns = hero.Definition.CustomValue("leader_duration", 0).AsInt32(); ApplyLeaderBonus(); } else if (_leaderId == "hero_role_1" && (_leaderTurns > 0 || LeaderIsStarTwo())) { slot.Unit!.MaxHp += 50; slot.Unit.Hp += 50; } AddLog($"[color=75d7ff]免费部署[/color] {hero.Definition.display_name} 进入我方 {slot.SlotIndex + 1} 号位（本回合部署次数已用）。"); _pendingHero = null; _allyIndex = -1; RefreshAll(); AudioManager.Instance?.PlaySfx(GameSfx.Advance); await slot.PlayDeployAnimation(); return; }
+		if (_pendingHero != null) { if (_playerDeployedThisTurn) { _status.Text = "本回合已经部署过英雄"; return; } if (slot.Unit?.Alive == true) { _status.Text = "该站位已有存活英雄"; return; } var hero = _pendingHero; slot.SetUnit(hero.Deploy()); _battle.SetSlotUnit("player", slot.SlotIndex, slot.Unit); _heroBag.Remove(hero); _battle.DecrementReserveHero("player"); _playerDeployedThisTurn = true; if (_leaderId == "") { _leaderId = hero.Definition.id.ToString(); _leaderTurns = hero.Definition.CustomValue("leader_duration", 0).AsInt32(); ApplyLeaderBonus(); } else if (_leaderId == "hero_role_1" && (_leaderTurns > 0 || LeaderIsStarTwo())) { slot.Unit!.MaxHp += 50; slot.Unit.Hp += 50; } AddLog($"[color=75d7ff]免费部署[/color] {hero.Definition.display_name} 进入我方 {slot.SlotIndex + 1} 号位（本回合部署次数已用）。"); _pendingHero = null; _allyIndex = -1; _status.Text = $"{hero.Definition.display_name} 已部署，选择英雄或锦囊继续行动"; _rightSidebar.ShowUnit(slot.Unit!, false); RefreshAll(); AudioManager.Instance?.PlaySfx(GameSfx.Advance); await slot.PlayDeployAnimation(); return; }
 		if (slot.Unit?.Alive != true) return;
 		ShowUnitDetail(slot);
 		if (_pendingCard == null && _allyIndex == slot.SlotIndex && _enemyIndex < 0) { CancelSelection(); return; }
