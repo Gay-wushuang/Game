@@ -20,7 +20,10 @@ public partial class UnitSlot : Control
     private Label _portraitPlaceholder = null!;
     private ProgressBar _hpBar = null!;
     private Label _hpText = null!;
-    private Label _classIcon = null!;
+    private TextureRect _classIcon = null!;
+    private StyleBoxTexture _frame = null!;
+    private Texture2D _emptyIcon = null!;
+    private Texture2D _targetIcon = null!;
     private Label _info = null!;
     private Label _status = null!;
     private Control _selectionHighlight = null!;
@@ -37,7 +40,7 @@ public partial class UnitSlot : Control
         GetNode<Control>("Platform").Visible = false;
         _selectionHighlight.Visible = false;
         _targetHighlight.Visible = false;
-        _classIcon.Visible = Unit != null && _selected;
+        _classIcon.Visible = Unit != null;
         _hpText.Visible = Unit != null;
         _portrait.SelfModulate = _selected ? new Color(1.2f, 1.2f, 1.2f) : _hovered ? new Color(1.1f, 1.1f, 1.1f) : Colors.White;
         QueueRedraw();
@@ -47,33 +50,20 @@ public partial class UnitSlot : Control
     {
         var target = _dragTarget || _preview.Length > 0;
         var placement = _placement && Unit?.Alive != true;
-        var sideColor = Side == "enemy" ? new Color(.71f, .32f, .42f) : new Color(.38f, .65f, .75f);
         var frame = new Rect2(1, 1, Size.X - 2, Size.Y - 2);
-        DrawRect(frame, new Color(.075f, .095f, .13f, .88f));
-        DrawRect(frame, sideColor, false, 2);
-        foreach (var corner in new[] { Vector2.Zero, Vector2.Right, Vector2.Down, Vector2.One }) {
-            var point = new Vector2(10 + corner.X * (Size.X - 20), 10 + corner.Y * (Size.Y - 20));
-            DrawLine(point, point + new Vector2(corner.X == 0 ? 12 : -12, 0), sideColor, 1);
-            DrawLine(point, point + new Vector2(0, corner.Y == 0 ? 12 : -12), sideColor, 1);
-        }
-        var canvas = new Rect2((Size.X - 128) / 2, 12, 128, 160);
-        DrawRect(canvas, new Color(.045f, .06f, .085f, .65f));
-        DrawRect(canvas, new Color(sideColor.R, sideColor.G, sideColor.B, .23f), false, 1);
-        if (Unit == null) {
-            var center = canvas.GetCenter();
-            DrawArc(center, 23, 0, Mathf.Tau, 32, new Color(sideColor.R, sideColor.G, sideColor.B, .4f), 1);
-            if (Side == "ally") { DrawLine(center + new Vector2(-10, 0), center + new Vector2(10, 0), sideColor); DrawLine(center + new Vector2(0, -10), center + new Vector2(0, 10), sideColor); }
-        }
-        if (!_selected && !target && !placement && !(_hovered && Unit != null)) return;
-        var color = target ? new Color(1, .75f, .25f) : new Color(.49f, .9f, 1);
-        if (!_selected && !target) color.A = placement ? .65f : .22f;
-        var rect = new Rect2(new Vector2(12, 0), Size - new Vector2(24, 28));
-        foreach (var corner in new[] { Vector2.Zero, Vector2.Right, Vector2.Down, Vector2.One })
+        var highlight = _selected || placement || target;
+        _frame.ModulateColor = highlight ? new Color(1.6f, 1.55f, 1.3f) :
+            _hovered ? new Color(1.2f, 1.2f, 1.2f) : new Color(1, 1, 1, Unit == null ? .65f : .93f);
+        DrawStyleBox(_frame, frame);
+        if (Unit == null)
         {
-            var point = rect.Position + rect.Size * corner;
-            DrawLine(point, point + new Vector2(corner.X == 0 ? 22 : -22, 0), color, 2);
-            DrawLine(point, point + new Vector2(0, corner.Y == 0 ? 22 : -22), color, 2);
+            var size = placement ? 56 : 42;
+            var position = (Size - new Vector2(size, size)) / 2 - new Vector2(0, 8);
+            DrawTextureRect(_emptyIcon, new Rect2(position.Round(), new Vector2(size, size)), false,
+                new Color(1, 1, 1, placement ? 1 : .55f));
         }
+        if (target || _selected)
+            DrawTextureRect(_targetIcon, new Rect2(Size.X - 52, 32, 36, 36), false);
     }
 
     public override void _Ready()
@@ -82,13 +72,21 @@ public partial class UnitSlot : Control
         _portraitPlaceholder = GetNode<Label>("%CharacterPlaceholder");
         _hpBar = GetNode<ProgressBar>("%HpBar");
         _hpText = GetNode<Label>("%HpText");
-        _classIcon = GetNode<Label>("%ClassIcon");
+        TextureFilter = TextureFilterEnum.Nearest;
+        _frame = AcademyArt.Box(Side == "enemy" ? "slot_enemy" : "slot_ally", 0);
+        _emptyIcon = AcademyArt.Icon(Side == "enemy" ? "target" : "deploy");
+        _targetIcon = AcademyArt.Icon("target");
+        AcademyArt.StyleMeter(_hpBar, "hp");
+        _classIcon = GetNode<TextureRect>("%ClassIcon");
         _info = GetNode<Label>("%UnitInfo");
         _status = GetNode<Label>("%StatusIcons");
         _selectionHighlight = GetNode<Control>("%SelectionHighlight");
         _targetHighlight = GetNode<Control>("%TargetHighlight");
         _interactionArea = GetNode<Button>("%InteractionArea");
         _contextSkillButton = GetNode<Button>("%ContextSkillButton");
+        AcademyArt.BattleButton(_contextSkillButton, "attack", 19);
+        _contextSkillButton.Text = "技能";
+        _contextSkillButton.AddThemeFontSizeOverride("font_size", 15);
         _interactionArea.Pressed += () => EmitSignal(SignalName.SlotChosen, this);
         _interactionArea.MouseEntered += () => { _hovered = true; UpdatePresentation(); };
         _interactionArea.MouseExited += () => { _hovered = false; UpdatePresentation(); };
@@ -128,6 +126,8 @@ public partial class UnitSlot : Control
         if (!IsNodeReady()) return;
         var empty = Unit == null;
         var portrait = empty ? null : ResolvePortrait(Unit!);
+        _portrait.Texture = portrait;
+        _portrait.FlipH = Side == "enemy";
         _portrait.Visible = portrait != null;
         _portraitPlaceholder.Visible = portrait == null;
         _hpBar.Visible = !empty;
@@ -143,7 +143,7 @@ public partial class UnitSlot : Control
         {
             _portraitPlaceholder.Text = "空位";
             _info.Text = "";
-            _classIcon.Text = "";
+            _classIcon.Texture = null;
             _status.Text = "";
             Modulate = Colors.White;
             UpdatePresentation();
@@ -151,12 +151,15 @@ public partial class UnitSlot : Control
         }
 
         var unit = Unit!;
-        _portrait.Texture = portrait;
         _portraitPlaceholder.Text = $"◆\n{unit.Name}";
         _hpBar.MaxValue = Math.Max(1, unit.MaxHp);
         _hpBar.Value = Math.Clamp(unit.Hp, 0, unit.MaxHp);
         _hpText.Text = $"HP {unit.Hp}/{unit.MaxHp}  ·  ★{unit.Star}";
-        _classIcon.Text = $"{ClassMark(unit.Type)}　★{unit.Star}";
+        _classIcon.Texture = AcademyArt.Icon(unit.Type switch
+        {
+            "先锋" => "vanguard", "刺客" => "assassin", "斥候" => "scout", "祭司" => "priest",
+            _ => "spark"
+        });
         _info.Text = unit.Alive
             ? (string.IsNullOrEmpty(_preview) ? "" : $"预计：{_preview}")
             : $"{unit.Name}　已击破\n{(Side == "ally" ? "可重新部署" : "等待AI部署")}";
@@ -166,10 +169,10 @@ public partial class UnitSlot : Control
         UpdatePresentation();
     }
 
-    private static string ClassMark(string type) => type switch { "先锋" => "盾", "刺客" => "刃", "斥候" => "羽", "祭司" => "律", _ => "◇" };
-
     private static Texture2D? ResolvePortrait(UnitState unit)
     {
+        // 召唤物不会分配英雄或怪物定义，续战时也通过同一个 ID 恢复。
+        if (unit.Id == "summon_rabbit") return GD.Load<Texture2D>("res://assets/art/monsters/rabbit_battle.png");
         if (unit.Definition is not HeroDefinition hero) return unit.Definition?.artwork;
         return unit.Alive
             ? hero.idle_artwork ?? hero.artwork

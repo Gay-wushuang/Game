@@ -13,7 +13,7 @@ config_version=5
 config/name="法则演进 · 训练场"
 run/main_scene="res://scenes/main_menu.tscn"
 config/features=PackedStringArray("4.7", "C#", "GL Compatibility")
-config/icon="res://icon.svg"
+config/icon="res://assets/art/ui/academy/crest.png"
 
 [audio]
 

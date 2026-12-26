@@ -39,14 +39,71 @@ public partial class PvpSmoke : Node
         Check(lobby.FindChild("DuelEndTurnButton", true, false) == null, "结束回合后没有遮住上一个玩家的手牌。");
         Press(lobby, "RevealTurnButton");
         Check(lobby.FindChild("DuelEndTurnButton", true, false) is Button { Disabled: false }, "移交后下一位玩家无法操作。");
+        await CheckDuelCards(lobby);
         var capture = OS.GetCmdlineUserArgs().FirstOrDefault(arg => arg.StartsWith("--pvp-screenshot=", StringComparison.Ordinal));
         if (capture != null)
         {
+            GetTree().Root.Size = GetTree().Root.ContentScaleSize;
             for (var i = 0; i < 4; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             Check(GetViewport().GetTexture().GetImage().SavePng(capture["--pvp-screenshot=".Length..]) == Error.Ok, "对战截图保存失败。");
         }
         lobby.QueueFree();
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+    }
+
+    private async Task CheckDuelCards(PvpLobby lobby)
+    {
+        for (var frame = 0; frame < 4; frame++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        CardTile[] Hand() => Find<HandFan>(lobby, "DuelHand").GetChildren().OfType<CardTile>().ToArray();
+        // 「阵地」套牌中的这两种伏牌会留到受伤或死亡，换手时仍可检查保密性。
+        static bool StaysAfterHandover(CardTile tile) => tile.Card.Definition.design_code is "TP-001" or "TP-004";
+        var hand = Hand();
+        Check(hand.Length == 4 && hand.All(tile => !tile.FaceDown &&
+            tile.GetChild<CardVisual>(0).GetNode<TextureRect>("Illustration").Texture?.ResourcePath ==
+                $"res://assets/art/cards/illustrations/{tile.Card.Definition.id}.png" &&
+            tile.GetChild<CardVisual>(0).GetNode<Label>("APValue").Text == CardTile.CostText(tile.Card)),
+            "双人对战手牌缺少插画或实际费用。");
+        var replace = hand.First(tile => !StaysAfterHandover(tile));
+        var removedId = replace.Card.InstanceId;
+        replace.RequestDetail();
+        Check(Find<Button>(lobby, "RedrawDuelCardButton").Icon != null, "卡牌详情缺少首轮换牌入口。");
+        Press(lobby, "RedrawDuelCardButton");
+        Check(Hand().Length == 4 && Hand().All(tile => tile.Card.InstanceId != removedId), "换牌后手牌未更新。");
+
+        // 每人最多三轮即可过完 12 张牌，避免测试依赖随机发牌顺序。
+        for (var turn = 0; turn < 4 && !Hand().Any(StaysAfterHandover); turn++)
+        {
+            Press(lobby, "DuelEndTurnButton");
+            Press(lobby, "RevealTurnButton");
+        }
+        var trap = Hand().First(StaysAfterHandover);
+        var definition = trap.Card.Definition;
+        trap.EmitSignal(Button.SignalName.Pressed);
+        Press(lobby, "ConfirmDuelCardButton");
+        Press(lobby, "DuelOwnGate");
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        var own = Find<PopupPanel>(lobby, "DuelTrapPreview");
+        Check(own.Visible && own.Size.X >= CardTile.NativeSize.X && own.Size.Y >= CardTile.NativeSize.Y &&
+            own.FindChildren("*", "Button", true, false).OfType<CardTile>().Single() is { FaceDown: false } face &&
+            face.Card.Definition.id == definition.id &&
+            own.FindChildren("*", "Label", true, false).OfType<Label>().Any(label => label.Text == definition.rules_text),
+            "我方战门没有展开正确的牌面及效果。");
+        own.Hide();
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        Press(lobby, "DuelEndTurnButton");
+        Check(lobby.FindChild("DuelHand", true, false) == null && lobby.FindChild("DuelTrapPreview", true, false) == null,
+            "交接时仍可看到上一位玩家的手牌或伏牌。");
+        Press(lobby, "RevealTurnButton");
+        Press(lobby, "DuelEnemyGate");
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        var enemy = Find<PopupPanel>(lobby, "DuelTrapPreview");
+        var textures = enemy.FindChildren("*", "TextureRect", true, false).OfType<TextureRect>().ToArray();
+        Check(enemy.Visible && enemy.Size.X >= CardTile.NativeSize.X && enemy.Size.Y >= CardTile.NativeSize.Y &&
+            textures.Length == 1 && textures[0].Texture?.ResourcePath == "res://assets/art/cards/templates/card_back_common.png" &&
+            enemy.FindChildren("*", "Label", true, false).Count == 0, "对手的战门应只展示一张卡背。");
+        enemy.Hide();
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        GD.Print("[PASS] 双人手牌、换牌、我方战门牌面及对手卡背");
     }
 
     private async Task LanLobbyFlow()

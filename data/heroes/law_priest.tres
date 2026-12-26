@@ -1,12 +1,20 @@
-[gd_resource type="Resource" script_class="HeroDefinition" load_steps=3 format=3]
+[gd_resource type="Resource" script_class="HeroDefinition" load_steps=7 format=3]
 [ext_resource type="Script" path="res://scripts/data/HeroDefinition.cs" id="1"]
-[ext_resource type="Texture2D" path="res://assets/art/heroes/hero_role_X/hero_placeholder_idle.png" id="2_placeholder"]
+[ext_resource type="Texture2D" path="res://assets/art/heroes/hero_role_4/hero_role_4_idle.png" id="2_idle"]
+[ext_resource type="Texture2D" path="res://assets/art/heroes/hero_role_4/hero_role_4_attack.png" id="3_attack"]
+[ext_resource type="Texture2D" path="res://assets/art/heroes/hero_role_4/hero_role_4_skill.png" id="4_skill"]
+[ext_resource type="Texture2D" path="res://assets/art/heroes/hero_role_4/hero_role_4_hit.png" id="5_hit"]
+[ext_resource type="Texture2D" path="res://assets/art/heroes/hero_role_4/hero_role_4_defeated.png" id="6_defeated"]
 [resource]
 script = ExtResource("1")
-artwork = ExtResource("2_placeholder")
-idle_artwork = ExtResource("2_placeholder")
+artwork = ExtResource("2_idle")
+idle_artwork = ExtResource("2_idle")
+attack_artwork = ExtResource("3_attack")
+skill_artwork = ExtResource("4_skill")
+hit_artwork = ExtResource("5_hit")
+defeated_artwork = ExtResource("6_defeated")
 id = &"hero_role_4"
-display_name = "律祷"
+display_name = "神无月"
 description = "削弱敌方并通过施法恢复生命的祭司。"
 tags = PackedStringArray("祭司", "削弱", "恢复")
 designer_notes = "依据 docs/角色4.md，祭司映射第四职业。"

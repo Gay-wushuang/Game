@@ -24,7 +24,7 @@ public partial class ShopUi : Control
     {
         _cards = CardCatalog.Load().ToArray();
         _cardTile = GD.Load<PackedScene>("res://scenes/components/card_tile.tscn");
-        var layout = PeripheralLayout.Build(this, "招募大厅", "用学院补给兑换锦囊。招募完成后，去备战中心将它编入卡组。");
+        var layout = PeripheralLayout.Build(this, "招募大厅", "用学院补给兑换锦囊。招募完成后，去备战中心将它编入卡组。", "recruit", "recruit");
         var tools = new HBoxContainer();
         tools.AddThemeConstantOverride("separation", 16);
         layout.AddChild(tools);
@@ -49,7 +49,7 @@ public partial class ShopUi : Control
         _detail.AddThemeConstantOverride("separation", 14);
         detailScroll.AddChild(_detail);
 
-        var offerPanel = PeripheralLayout.Panel(row);
+        var offerPanel = PeripheralLayout.Panel(row, "panel_inner");
         offerPanel.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         var scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
         offerPanel.AddChild(scroll);
@@ -65,6 +65,7 @@ public partial class ShopUi : Control
         {
             Name = "RecruitConfirm", Title = "确认招募", OkButtonText = "招募", CancelButtonText = "返回", Exclusive = true,
         };
+        PeripheralLayout.StyleDialog(_confirmation);
         AddChild(_confirmation);
         _confirmation.Confirmed += FinishRecruit;
         _confirmation.Canceled += () => _pending = null;
@@ -74,6 +75,7 @@ public partial class ShopUi : Control
     private OptionButton AddFilter(HBoxContainer row, string name, string[] items)
     {
         var filter = new OptionButton { Name = name, CustomMinimumSize = new Vector2(172, 54) };
+        PeripheralLayout.StyleButton(filter);
         filter.AddThemeFontSizeOverride("font_size", 20);
         foreach (var item in items) filter.AddItem(item);
         filter.ItemSelected += _ => Refresh();

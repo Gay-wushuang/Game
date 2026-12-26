@@ -34,8 +34,9 @@ public partial class HandFan : Control
 
         var height = Mathf.Min(NormalCardSize.Y, Size.Y);
         var width = height * NormalCardSize.X / NormalCardSize.Y;
-        var desiredSpread = count switch { <= 1 => 0f, <= 4 => width * .98f, <= 6 => width * .8f, _ => width * .63f };
-        var spread = count <= 1 ? 0 : Mathf.Min(desiredSpread, (Size.X - width - 24f) / (count - 1));
+        // Keep both upper corner labels visible whenever the hand fits at native size.
+        var available = Mathf.Max(0, Size.X - width - 24);
+        var spread = count <= 1 ? 0 : Mathf.Min(width + 8, available / (count - 1));
         var totalWidth = width + spread * Math.Max(0, count - 1);
         var start = (Size.X - totalWidth) / 2f;
         var center = (count - 1) / 2f;
@@ -45,8 +46,9 @@ public partial class HandFan : Control
             if (cards[index] is not Control card) continue;
             var distance = index - center;
             var x = start + spread * index;
-            if (_hovered >= 0) x += index < _hovered ? -28f : index > _hovered ? 28f : 0f;
-            else if (_selected >= 0) x += index < _selected ? -18f : index > _selected ? 18f : 0f;
+            var focused = _hovered >= 0 ? _hovered : _selected;
+            if (focused >= 0 && spread < width)
+                x += Math.Sign(index - focused) * Mathf.Min(start, width - spread + 4);
             if (card is CardTile tile) tile.SetSelectedVisual(index == _selected);
             var active = index == _hovered || (_hovered < 0 && index == _selected);
             var formalPixelCard = HasFormalVisual(card);

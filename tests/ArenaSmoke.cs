@@ -22,6 +22,12 @@ public partial class ArenaSmoke : Node
             System.Environment.SetEnvironmentVariable(ProfileVariable, profile.FullName);
             Engine.TimeScale = 8;
             await PlayArena();
+            // 最后一场可能刚切换到战斗高潮曲。退出前让音频线程处理已卸载场景的停播请求。
+            AudioManager.Instance.QueueFree();
+            await Frame();
+            await ToSignal(tree.CreateTimer(0.35, ignoreTimeScale: true), SceneTreeTimer.SignalName.Timeout);
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
             GD.Print("ARENA_SMOKE_OK");
         }
         catch (Exception error)

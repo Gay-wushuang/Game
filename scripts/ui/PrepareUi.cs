@@ -49,9 +49,10 @@ public partial class PrepareUi : Control
     {
         foreach (var child in GetChildren().OfType<Control>()) child.Hide();
         var title = CollectionOnly ? "招募大厅" : _editing == null ? "战前准备" : "编辑卡组";
-        var subtitle = CollectionOnly ? "学院收藏" : _editing == null ? StoryRun.CurrentStage?.Name ?? "训练场" :
+        var subtitle = CollectionOnly ? "学院收藏" : _editing == null ? StoryRun.CurrentStage?.Name ?? BattleScenarioSession.Current?.Name ?? "训练场" :
             $"编入 {_heroes.Count} 名已收录英雄，另选 10 张主动锦囊和 5 张被动锦囊";
-        var layout = PeripheralLayout.Build(this, title, subtitle);
+        var landscape = CollectionOnly ? "recruit" : _editing != null ? "training" : AcademyArt.Encounter();
+        var layout = PeripheralLayout.Build(this, title, subtitle, CollectionOnly ? "recruit" : "deck", landscape);
         var body = new HBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
         body.AddThemeConstantOverride("separation", 22);
         layout.AddChild(body);
@@ -67,6 +68,7 @@ public partial class PrepareUi : Control
             sidebar.AddChild(PeripheralLayout.Label("出战卡组", 22, Colors.White));
             var presets = DeckPresetStore.All(_cards).Where(preset => DeckPresetStore.IsPlayable(_cards, preset.CardIds)).ToList();
             var picker = new OptionButton { Name = "DeckPresetPicker", CustomMinimumSize = new Vector2(0, 54) };
+            PeripheralLayout.StyleButton(picker);
             foreach (var preset in presets) picker.AddItem(preset.Name);
             picker.Selected = presets.FindIndex(preset => preset.Id == _chosen?.Id);
             picker.ItemSelected += index => { SetSelectedDeck(presets[(int)index]); RefreshCards(); };
@@ -83,6 +85,7 @@ public partial class PrepareUi : Control
         {
             sidebar.AddChild(PeripheralLayout.Label("卡组名称", 22, Colors.White));
             _name = new LineEdit { Name = "DeckName", Text = _editing.Name, PlaceholderText = "输入卡组名", MaxLength = 20, CustomMinimumSize = new Vector2(0, 54) };
+            PeripheralLayout.StyleInput(_name);
             _name.TextChanged += _ => UpdateCount();
             sidebar.AddChild(_name);
         }
@@ -119,13 +122,15 @@ public partial class PrepareUi : Control
             button.Show();
         }
         _deckCount.Reparent(browser, false);
+        _deckCount.ThemeTypeVariation = "BodyLabel";
         _deckCount.Show();
         _scroll.Reparent(browser, false);
         _scroll.SizeFlagsVertical = SizeFlags.ExpandFill;
         _scroll.Show();
-        _grid.Columns = 5;
         _grid.AddThemeConstantOverride("h_separation", 15);
         _grid.AddThemeConstantOverride("v_separation", 16);
+        _scroll.Resized += FitCardColumns;
+        FitCardColumns();
 
         if (CollectionOnly) return;
         _start.Reparent(layout, false);
@@ -136,6 +141,13 @@ public partial class PrepareUi : Control
         PeripheralLayout.StyleButton(_start);
         _start.Pressed += OnStartPressed;
         _start.Show();
+    }
+
+    private void FitCardColumns()
+    {
+        var gap = _grid.GetThemeConstant("h_separation");
+        var width = _scroll.Size.X - _scroll.GetVScrollBar().GetCombinedMinimumSize().X;
+        _grid.Columns = Math.Max(1, Mathf.FloorToInt((width + gap) / (CardTile.NativeSize.X + gap)));
     }
 
     private void SetSelectedDeck(DeckPreset preset)
@@ -157,6 +169,11 @@ public partial class PrepareUi : Control
                     $"{definition.display_name}\n{definition.TypeName()}\n\n生命 {hero.State.MaxHp}\n攻击 {hero.State.Attack}",
                     () => _detail.Text = $"{definition.display_name} · {definition.TypeName()}\n\n{definition.description}\n{definition.passive_text}\n{definition.skill_1_text}\n{definition.skill_2_text}");
                 tile.CustomMinimumSize = CardTile.NativeSize;
+                tile.Icon = definition.idle_artwork ?? definition.artwork;
+                tile.IconAlignment = HorizontalAlignment.Center;
+                tile.VerticalIconAlignment = VerticalAlignment.Top;
+                tile.ExpandIcon = true;
+                tile.AddThemeFontSizeOverride("font_size", 18);
                 _grid.AddChild(tile);
             }
         }

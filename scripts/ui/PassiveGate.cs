@@ -27,7 +27,7 @@ public partial class PassiveGate : PanelContainer
         MouseDefaultCursorShape = CursorShape.PointingHand;
         var root = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
         root.AddThemeConstantOverride("separation", 10);
-        AddThemeStyleboxOverride("panel", new StyleBoxFlat { BgColor = new Color(.055f, .068f, .09f, .7f), BorderColor = new Color(.27f, .33f, .40f), BorderWidthLeft = 1, BorderWidthRight = 1, BorderWidthTop = 1, BorderWidthBottom = 1, CornerRadiusTopLeft = 6, CornerRadiusTopRight = 6, CornerRadiusBottomLeft = 6, CornerRadiusBottomRight = 6, ContentMarginLeft = 10, ContentMarginRight = 10, ContentMarginTop = 10, ContentMarginBottom = 10 });
+        AddThemeStyleboxOverride("panel", AcademyArt.Box("panel_inner", 10));
         _header = new Label { HorizontalAlignment = HorizontalAlignment.Center, MouseFilter = MouseFilterEnum.Ignore };
         root.AddChild(_header);
         root.AddChild(CreateSide("敌方伏牌", out _enemyStack));
@@ -35,7 +35,7 @@ public partial class PassiveGate : PanelContainer
         AddChild(root);
 
         _expandedPanel = new PopupPanel { Unresizable = true };
-        _expandedPanel.AddThemeStyleboxOverride("panel", new StyleBoxFlat { BgColor = new Color(.055f, .065f, .09f, .98f), BorderColor = new Color(.39f, .46f, .52f), BorderWidthLeft = 1, BorderWidthRight = 1, BorderWidthTop = 1, BorderWidthBottom = 1, ContentMarginLeft = 10, ContentMarginRight = 10, ContentMarginTop = 8, ContentMarginBottom = 8 });
+        _expandedPanel.AddThemeStyleboxOverride("panel", AcademyArt.Box("panel_outer", 10));
         _expandedContent = new VBoxContainer();
         _expandedPanel.AddChild(_expandedContent);
         _expandedPanel.PopupHide += OnPopupHidden;
@@ -91,13 +91,7 @@ public partial class PassiveGate : PanelContainer
     private static PanelContainer CreateCardBack(bool empty)
     {
         var card = new PanelContainer { CustomMinimumSize = CardSize, Size = CardSize, MouseFilter = MouseFilterEnum.Ignore };
-        card.AddThemeStyleboxOverride("panel", new StyleBoxFlat
-        {
-            BgColor = empty ? new Color(.035f, .055f, .08f, .42f) : new Color(.045f, .09f, .17f),
-            BorderColor = empty ? new Color(.22f, .34f, .43f, .55f) : new Color(.28f, .68f, .88f),
-            BorderWidthLeft = 2, BorderWidthTop = 2, BorderWidthRight = 2, BorderWidthBottom = 2,
-            CornerRadiusTopLeft = 5, CornerRadiusTopRight = 5, CornerRadiusBottomLeft = 5, CornerRadiusBottomRight = 5
-        });
+        card.AddThemeStyleboxOverride("panel", empty ? AcademyArt.Box("panel_inner", 0) : new StyleBoxEmpty());
         if (empty)
         {
             card.AddChild(new Label { Text = "空", HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Modulate = new Color(1, 1, 1, .35f), MouseFilter = MouseFilterEnum.Ignore });
@@ -146,14 +140,17 @@ public partial class PassiveGate : PanelContainer
                 row.AddChild(tile);
                 tile.Setup(placed.Card);
                 ExpandedPlayerCard ??= tile;
-                tile.CardChosen += card =>
-                {
-                    _expandedPanel.Hide();
-                    DetailRequested?.Invoke(card);
-                };
+                tile.CardChosen += InspectCard;
+                tile.DetailRequested += InspectCard;
             }
         }
         _expandedContent.AddChild(scroll);
+    }
+
+    private void InspectCard(CardInstance card)
+    {
+        _expandedPanel.Hide();
+        DetailRequested?.Invoke(card);
     }
 
     private void OnGuiInput(InputEvent input)
@@ -164,9 +161,8 @@ public partial class PassiveGate : PanelContainer
         {
             Expanded = true;
             RefreshExpandedPanel();
-            // Keep the expanded view in the gate rail; card rows scroll horizontally
-            // when multiple cards are present, leaving the battlefield unobstructed.
-            var width = Mathf.Max(212, Mathf.RoundToInt(Size.X));
+            var count = Mathf.Max(1, Mathf.Max(PlayerCardCount, EnemyCardCount));
+            var width = Mathf.RoundToInt((CardTile.NativeSize.X + 12) * count + 16);
             var screenPosition = (Vector2I)GlobalPosition;
             _expandedPanel.Popup(new Rect2I(screenPosition, new Vector2I(width, 540)));
         }

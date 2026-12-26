@@ -19,7 +19,7 @@ public partial class ArenaUi : Control
         _profile = ArenaLadder.Read();
         _heroes = GD.Load<TrainingContent>("res://data/training_content.tres").heroes.ToDictionary(hero => hero.id.ToString());
         _cards = CardCatalog.Load().ToDictionary(card => card.design_code);
-        var layout = PeripheralLayout.Build(this, "学院竞技场", "单人积分赛 · 挑战学院队伍，晋升星冠");
+        var layout = PeripheralLayout.Build(this, "学院竞技场", "单人积分赛 · 挑战学院队伍，晋升星冠", "arena", "arena");
         layout.AddChild(PeripheralLayout.Label($"当前积分 {_profile.Rating} · {ArenaLadder.Rank(_profile.Rating)}　　最高 {_profile.PeakRating}　　战绩 {_profile.Wins} 胜 {_profile.Losses} 负 {_profile.Draws} 平", 24, Gold));
         var lanes = new HBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
         lanes.AddThemeConstantOverride("separation", 22);
@@ -44,9 +44,14 @@ public partial class ArenaUi : Control
         var detailColumn = new VBoxContainer();
         detailColumn.AddThemeConstantOverride("separation", 16);
         panel.AddChild(detailColumn);
-        _details = new VBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+        var scroll = new ScrollContainer
+        {
+            SizeFlagsVertical = SizeFlags.ExpandFill, HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+        };
+        detailColumn.AddChild(scroll);
+        _details = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         _details.AddThemeConstantOverride("separation", 15);
-        detailColumn.AddChild(_details);
+        scroll.AddChild(_details);
         _enter = PeripheralLayout.Button("EnterArena", "确认卡组", StartMatch);
         _enter.CustomMinimumSize = new(235, 62);
         _enter.SizeFlagsHorizontal = SizeFlags.ShrinkEnd;
@@ -66,8 +71,7 @@ public partial class ArenaUi : Control
         _details.AddChild(PeripheralLayout.Label(opponent.Name, 38, Colors.White));
         _details.AddChild(PeripheralLayout.Label(opponent.Rules.Description, 22, Muted));
         _details.AddChild(PeripheralLayout.Label(opponent.Tactic, 21, Muted));
-        var lineup = string.Join("、", opponent.Heroes.Select(id => _heroes.TryGetValue(id, out var hero) ? $"{hero.display_name}（{hero.TypeName()}）" : id));
-        _details.AddChild(PeripheralLayout.Label("阵容 · " + lineup, 21, Colors.White));
+        EncounterPreview.AddTeam(_details, opponent.Heroes.Select(id => _heroes[id]), opponent.Rules.EnemyHeroHealthPercent);
         if (opponent.Rules.EnemyHeroHealthPercent != 100)
             _details.AddChild(PeripheralLayout.Label($"本队按基础生命的 {opponent.Rules.EnemyHeroHealthPercent}% 出战。", 20, Muted));
         if (opponent.Heroes.Contains("hero_role_1"))

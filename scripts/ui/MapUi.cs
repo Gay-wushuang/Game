@@ -15,7 +15,7 @@ public partial class MapUi : Control
         foreach (var control in GetChildren().OfType<Control>()) control.Hide();
         _save = StoryRun.ActiveSlot > 0 ? StoryRun.ReadSlot(StoryRun.ActiveSlot) : null;
         var title = StoryRun.ActiveSlot > 0 ? $"故事档案 {StoryRun.ActiveSlot} · 已通关 {_save?.ClearedStages.Count ?? 0}/{StoryRun.Stages.Count} · 功勋 {_save?.Merit ?? 0}" : "选择故事档案以保存进度";
-        var layout = PeripheralLayout.Build(this, "星轨考核", title);
+        var layout = PeripheralLayout.Build(this, "星轨考核", title, "story", AcademyArt.Chapter(StoryRun.PreviewStage?.ChapterId ?? 1));
         var body = new HBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
         body.AddThemeConstantOverride("separation", 24);
         layout.AddChild(body);
@@ -85,6 +85,7 @@ public partial class MapUi : Control
         _stage = stage;
         StoryRun.SetPreview(stage.Id);
         var chapter = StoryRun.ChapterFor(stage);
+        GetNode<TextureRect>("AcademyBackground").Texture = AcademyArt.Scenery(AcademyArt.Chapter(chapter.Id));
         _chapterPicker.Selected = chapter.Id - 1;
         for (var i = 0; i < _stageButtons.Length; i++)
         {

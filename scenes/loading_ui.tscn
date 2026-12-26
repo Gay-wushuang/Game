@@ -1,7 +1,7 @@
 [gd_scene load_steps=4 format=3]
 
 [ext_resource type="Script" path="res://scripts/ui/LoadingUi.cs" id="1"]
-[ext_resource type="Texture2D" path="res://assets/ui/loading_ui.svg" id="2_bg"]
+[ext_resource type="Texture2D" path="res://assets/art/ui/academy/backgrounds/academy.png" id="2_bg"]
 [ext_resource type="Script" path="res://scripts/ui/LoadingRing.cs" id="3_ring"]
 
 [node name="LoadingUi" type="Control"]

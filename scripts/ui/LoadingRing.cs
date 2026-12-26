@@ -4,16 +4,21 @@ public partial class LoadingRing : Control
 {
     public float Progress { get; private set; } = 0f;
 
-    public override void _Draw()
+    private readonly ProgressBar _meter = new()
     {
-        var center = Size / 2f;
-        var radius = Size.X * 0.5f;
-        DrawArc(center, radius, -Mathf.Pi / 2f, -Mathf.Pi / 2f + Mathf.Tau * Progress, 64, new Color(1, 0.27451f, 0.33333f, 0.9f), 18f, true);
+        ShowPercentage = false, MaxValue = 1, Step = .001,
+        CustomMinimumSize = new Vector2(224, 16), MouseFilter = MouseFilterEnum.Ignore
+    };
+
+    public void AttachMeter(Container content)
+    {
+        AcademyArt.StyleMeter(_meter, "load");
+        content.AddChild(_meter);
     }
 
     public void SetProgress(float value)
     {
         Progress = Mathf.Clamp(value, 0f, 1f);
-        QueueRedraw();
+        _meter.Value = Progress;
     }
 }

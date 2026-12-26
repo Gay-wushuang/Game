@@ -11,6 +11,8 @@ public partial class CardVisual : Control
     private string _previewCardName = "卡牌名称";
     private int _previewActionPointCost = 2;
     private string? _boundCostText;
+    private bool _isPassive;
+    private int _cooldown;
     private int _previewStars;
     private CardStateOverlay? _stateOverlay;
     private bool _stateHovered, _stateSelected, _stateDisabled;
@@ -70,9 +72,19 @@ public partial class CardVisual : Control
 
     public void Bind(CardInstance card)
     {
-        _previewCardName = card.Definition.display_name;
+        var definition = card.Definition;
+        _isPassive = definition.card_kind == CardDefinition.CardKind.Passive;
+        var illustrationPath = $"res://assets/art/cards/illustrations/{definition.id}.png";
+        _illustrationTexture = ResourceLoader.Exists(illustrationPath, "Texture2D")
+            ? GD.Load<Texture2D>(illustrationPath)
+            : definition.artwork ?? GD.Load<Texture2D>("res://assets/art/ui/academy/crest.png");
+        _frameTexture = GD.Load<Texture2D>(_isPassive
+            ? "res://assets/art/cards/templates/frame_passive.png"
+            : "res://assets/art/cards/templates/frame_active.png");
+        _previewCardName = definition.display_name;
         _boundCostText = CardTile.CostText(card);
-        _previewStars = Mathf.Clamp(card.Definition.rarity, 0, 6);
+        _previewStars = Mathf.Clamp(definition.rarity, 0, 6);
+        _cooldown = card.CooldownRemaining;
         Refresh();
     }
 
@@ -104,7 +116,17 @@ public partial class CardVisual : Control
         GetNode<TextureRect>("Illustration").Texture = _illustrationTexture;
         GetNode<TextureRect>("Frame").Texture = _frameTexture;
         GetNode<Label>("APValue").Text = _boundCostText ?? _previewActionPointCost.ToString();
-        GetNode<Label>("CardName").Text = _previewCardName;
+        GetNode<Label>("CardKind").Text = _isPassive ? "被动" : "主动";
+        var cooldown = GetNode<Label>("Cooldown");
+        cooldown.Visible = _cooldown > 0;
+        cooldown.Text = _cooldown > 0 ? $"冷却 {_cooldown} 回合" : "";
+        var title = GetNode<Label>("CardName");
+        var font = title.GetThemeFont("font");
+        var fontSize = 22;
+        while (fontSize > 14 && font.GetStringSize(_previewCardName, fontSize: fontSize).X > title.Size.X)
+            fontSize--;
+        title.AddThemeFontSizeOverride("font_size", fontSize);
+        title.Text = _previewCardName;
 
         var stars = GetNode<Control>("Stars");
         foreach (var child in stars.GetChildren()) child.Free();
@@ -120,7 +142,7 @@ public partial class CardVisual : Control
             };
         }
 
-        const float starSize = 5f;
+        const float starSize = 8f;
         const float gap = 2f;
         var totalWidth = _previewStars * starSize + (_previewStars - 1) * gap;
         for (var index = 0; index < _previewStars; index++)
@@ -129,10 +151,10 @@ public partial class CardVisual : Control
             {
                 Texture = displayStar,
                 ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-                StretchMode = TextureRect.StretchModeEnum.Keep,
+                StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
                 TextureFilter = TextureFilterEnum.Nearest,
                 MouseFilter = MouseFilterEnum.Ignore,
-                Position = new Vector2((NativeSize.X - totalWidth) / 2f + index * (starSize + gap), 231),
+                Position = new Vector2((NativeSize.X - totalWidth) / 2f + index * (starSize + gap), 220),
                 Size = new Vector2(starSize, starSize)
             };
             stars.AddChild(star);

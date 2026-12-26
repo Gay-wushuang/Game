@@ -36,6 +36,7 @@ public partial class CardVisualSmoke : Node
             }
 
             var catalog = CardCatalog.Load();
+            CheckCatalog(viewport, catalog);
             foreach (var expected in new[] { (id: "card_miracle_heal", name: "妙手回春", stars: 1), (id: "card_violent_means", name: "暴力手段", stars: 2) })
             {
                 var realDefinition = catalog.First(card => card.id.ToString() == expected.id);
@@ -149,6 +150,53 @@ public partial class CardVisualSmoke : Node
             GD.PushError("CARD_VISUAL_SMOKE_FAILED: " + exception);
             GetTree().Quit(1);
         }
+    }
+
+    private static void CheckCatalog(SubViewport viewport, Godot.Collections.Array<CardDefinition> catalog)
+    {
+        Check(catalog.Count == CardCatalog.V2ExpectedCount, "卡面验收未覆盖完整锦囊目录");
+        var tile = GD.Load<PackedScene>("res://scenes/components/card_tile.tscn").Instantiate<CardTile>();
+        viewport.AddChild(tile);
+        foreach (var definition in catalog)
+        {
+            var instance = new CardInstance(definition);
+            tile.Setup(instance);
+            var visual = tile.GetChildren().OfType<CardVisual>().Single();
+            var illustration = visual.GetNode<TextureRect>("Illustration").Texture;
+            var frame = visual.GetNode<TextureRect>("Frame").Texture;
+            var passive = definition.card_kind == CardDefinition.CardKind.Passive;
+            var frameName = passive ? "frame_passive" : "frame_active";
+            Check(illustration?.ResourcePath == $"res://assets/art/cards/illustrations/{definition.id}.png"
+                && illustration.GetSize() == CardVisual.NativeSize, $"{definition.id} 插图缺失、尺寸错误或绑定了另一张牌");
+            Check(frame?.ResourcePath == $"res://assets/art/cards/templates/{frameName}.png"
+                && frame.GetSize() == CardVisual.NativeSize, $"{definition.id} 主动或被动卡框不匹配");
+            var title = visual.GetNode<Label>("CardName");
+            var width = title.GetThemeFont("font").GetStringSize(title.Text, fontSize: title.GetThemeFontSize("font_size")).X;
+            Check(title.Text == definition.display_name && width <= title.Size.X, $"{definition.id} 卡名显示不完整");
+            Check(visual.GetNode<Label>("CardKind").Text == (passive ? "被动" : "主动"), $"{definition.id} 类别错误");
+            Check(visual.GetNode<Label>("APValue").Text == CardTile.CostText(instance), $"{definition.id} 费用错误");
+            Check(visual.GetNode<Control>("Stars").GetChildCount() == definition.rarity, $"{definition.id} 星级错误");
+        }
+
+        var futureCard = new CardInstance(new CardDefinition { id = "card_new_test", display_name = "新锦囊" })
+        {
+            CooldownRemaining = 2
+        };
+        tile.Setup(futureCard);
+        var fallback = tile.GetChildren().OfType<CardVisual>().Single();
+        Check(fallback.GetNode<TextureRect>("Illustration").Texture != null, "待绘制锦囊未显示备用图案");
+        Check(tile.Disabled && fallback.GetNode<Label>("Cooldown").Text == "冷却 2 回合", "卡面未显示冷却回合");
+        Check(tile._GetDragData(Vector2.Zero).VariantType == Variant.Type.Nil, "冷却中的卡牌仍能拖动");
+        var details = 0;
+        tile.DetailRequested += _ => details++;
+        var click = new InputEventMouseButton { ButtonIndex = MouseButton.Right, Pressed = true };
+        tile.EmitSignal(Control.SignalName.GuiInput, click);
+        Check(details == 1, "己方卡面右键没有请求详情");
+        tile.Setup(futureCard, showBack: true);
+        tile.EmitSignal(Control.SignalName.GuiInput, click);
+        Check(details == 1 && !tile.GetChildren().OfType<CardVisual>().Any()
+            && tile._GetDragData(Vector2.Zero).VariantType == Variant.Type.Nil, "转为卡背后泄露了卡面");
+        tile.QueueFree();
     }
 
     private static void Check(bool condition, string message)

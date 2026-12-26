@@ -65,25 +65,43 @@ public partial class TrainingArena : Control
 	}
 	private void ApplyBattleVisuals()
 	{
-		StyleBoxFlat Panel(Color fill, Color border, int radius = 7)
-		{
-			return new StyleBoxFlat { BgColor = fill, BorderColor = border, BorderWidthLeft = 1, BorderWidthTop = 1, BorderWidthRight = 1, BorderWidthBottom = 1, CornerRadiusTopLeft = radius, CornerRadiusTopRight = radius, CornerRadiusBottomLeft = radius, CornerRadiusBottomRight = radius, ContentMarginLeft = 0, ContentMarginTop = 0, ContentMarginRight = 0, ContentMarginBottom = 0 };
-		}
-		var dark = new Color(.065f, .075f, .10f, .96f);
-		var border = new Color(.35f, .40f, .47f, .9f);
-		var rose = new Color(.46f, .24f, .31f, .9f);
+		TextureFilter = TextureFilterEnum.Nearest;
+		var background = AcademyArt.Background(AcademyArt.Encounter());
+		background.SelfModulate = new Color(.73f, .77f, .86f);
+		GetNode<Control>("BackgroundLayer").AddChild(background);
 		foreach (var path in new[] { "Margin/Root/MainRow/CenterColumn/Battlefield", "Margin/Root/MainRow/CenterColumn/HandArea", "Margin/Root/MainRow/RightSidebar", "Margin/Root/MainRow/LeftSidebar/LeftMargin/LeftContent/FactionPanel" })
-			GetNode<PanelContainer>(path).AddThemeStyleboxOverride("panel", Panel(dark, path.Contains("CenterColumn") ? rose : border));
+		{
+			var frame = AcademyArt.Box("panel_outer", 0);
+			frame.ModulateColor = new Color(1, 1, 1, path.EndsWith("Battlefield", StringComparison.Ordinal) ? .36f : .91f);
+			GetNode<PanelContainer>(path).AddThemeStyleboxOverride("panel", frame);
+		}
 		var fieldMargin = GetNode<MarginContainer>("Margin/Root/MainRow/CenterColumn/Battlefield/BattleMargin");
 		var decoration = new BattleDecoration { ShowBehindParent = true };
 		fieldMargin.AddChild(decoration);
 		var commander = GetNode<PanelContainer>("Margin/Root/MainRow/RightSidebar/RightMargin/RightContent/ContentHost/CommanderOverview");
-		commander.AddThemeStyleboxOverride("panel", Panel(new Color(.065f, .08f, .105f), border));
+		commander.AddThemeStyleboxOverride("panel", AcademyArt.Box("panel_inner", 14));
 		var top = GetNode<MarginContainer>("Margin/Root/TopBar");
 		var backing = new Panel { MouseFilter = MouseFilterEnum.Ignore, ShowBehindParent = true };
 		backing.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-		backing.AddThemeStyleboxOverride("panel", Panel(new Color(.035f, .045f, .065f), border));
+		backing.AddThemeStyleboxOverride("panel", AcademyArt.Box("panel_inner", 0));
 		top.AddChild(backing);
+		// Leave the title clear of the frame's corner rivets.
+		var title = N<Label>("Title");
+		var padding = new StyleBoxEmpty { ContentMarginLeft = 18 };
+		title.AddThemeStyleboxOverride("normal", padding);
+		AcademyArt.BattleButton(N<Button>("LogButton"), "log");
+		AcademyArt.BattleButton(N<Button>("SettingsButton"), "settings");
+		AcademyArt.BattleButton(N<Button>("HeroBag"), "heroes");
+		AcademyArt.BattleButton(N<Button>("DrawPile"), "draw");
+		AcademyArt.BattleButton(N<Button>("DiscardPile"), "discard");
+		AcademyArt.BattleButton(N<Button>("CatalogButton"), "deck");
+		foreach (var dialog in GetChildren().OfType<AcceptDialog>())
+		{
+			dialog.AddThemeStyleboxOverride("panel", AcademyArt.Box("panel_outer", 16));
+			AcademyArt.BattleButton(dialog.GetOkButton());
+			foreach (var button in dialog.FindChildren("*", "Button", true, false).OfType<Button>())
+				if (button.GetType() == typeof(Button)) AcademyArt.BattleButton(button);
+		}
 	}
 
 	public override void _ExitTree() => _cardResolver?.Dispose();
@@ -541,7 +559,7 @@ public partial class TrainingArena : Control
 		if (definition == null && !rabbit) return null;
 		var result = new UnitState
 		{
-			Definition = definition!, Name = save.Name, Number = save.Number ?? hero?.character_number ?? 0, Type = save.Type,
+			Definition = definition!, Name = hero?.display_name ?? save.Name, Number = save.Number ?? hero?.character_number ?? 0, Type = save.Type,
 			Hp = save.Hp, MaxHp = save.MaxHp, Attack = save.Attack, Exp = save.Exp, ExpToStar = save.ExpToStar ?? hero?.exp_to_star ?? 6, Star = save.Star,
 			Cooldown = save.Cooldown, RetaliationRatio = save.RetaliationRatio ?? monster?.retaliation_ratio ?? .5f,
 			HasAttackedThisTurn = save.HasAttacked, SkillTurns = save.SkillTurns, TauntTurns = save.TauntTurns, DebuffTurns = save.DebuffTurns,
@@ -587,6 +605,10 @@ public partial class TrainingArena : Control
 			var research = state.RuntimeStrings.GetValueOrDefault("academy_research");
 			var boost = research == null ? "" : $"　研发 {research}";
 			var b = new Button { Text = $"{HeroIdentity(h)} · {h.TypeName()}　HP {state.MaxHp}　攻击 {state.Attack}{boost}\n{h.description}", SizeFlagsVertical = Control.SizeFlags.ExpandFill };
+			AcademyArt.BattleButton(b);
+			b.Icon = h.idle_artwork ?? h.artwork;
+			b.AddThemeConstantOverride("icon_max_width", 76);
+			b.AddThemeConstantOverride("h_separation", 24);
 			b.Pressed += () => SelectHero(hc);
 			list.AddChild(b);
 		}
@@ -1429,6 +1451,7 @@ public partial class TrainingArena : Control
 		var survivors = _allies.Where(slot => slot.Unit is { Alive: true, CountsForOutcome: true })
 			.Select(slot => slot.Unit!.Name).ToArray();
 		_resultDialog.Title = data.Amount > 0 ? "胜利" : data.Amount < 0 ? "失败" : "平局";
+		AcademyArt.BattleButton(_resultDialog.GetOkButton(), data.Amount > 0 ? "victory" : data.Amount < 0 ? "defeat" : "arena");
 		var supplies = StoryRun.CurrentStage is { } current
 			? PlayerProgress.CompleteBattle("story", current.Id.ToString(), _battle.Outcome, _turn, _runId)
 			: _scenario is { RewardSource.Length: > 0 } scenario
@@ -1576,11 +1599,21 @@ public partial class TrainingArena : Control
 	{
 		_apMaximum = Math.Max(_apMaximum, _ap);
 		if (_allies.Count(s => s.Unit is { Alive: true }) + _enemies.Count(s => s.Unit is { Alive: true }) >= 10) _bgm?.ActivateLayer();
-		var matchDeckCount = ResolveSelectedDeck().Count; _turnControl.SetActionPoints(_ap, _apMaximum, _ap <= 0 || !HasObviousLegalAction()); N<Button>("HeroBag").Text = $"♛　{_heroBag.Count}"; N<Button>("HeroBag").TooltipText = $"♛ 英雄牌库 · 剩余{_heroBag.Count}"; N<Button>("DrawPile").Text = $"▣　{_deck.DrawPile.Count}"; N<Button>("DrawPile").TooltipText = $"▣ 抽牌堆 · {_deck.DrawPile.Count}"; N<Button>("DiscardPile").Text = $"▨　{_deck.DiscardPile.Count}"; N<Button>("DiscardPile").TooltipText = $"▨ 弃牌堆 · {_deck.DiscardPile.Count}"; N<Button>("CatalogButton").Text = $"◇　{matchDeckCount}"; N<Button>("CatalogButton").TooltipText = $"◇ 本场锦囊总览 · {matchDeckCount}";
+		_turnControl.SetActionPoints(_ap, _apMaximum, _ap <= 0 || !HasObviousLegalAction());
+		UpdatePile("HeroBag", "英雄牌库", _heroBag.Count);
+		UpdatePile("DrawPile", "抽牌堆", _deck.DrawPile.Count);
+		UpdatePile("DiscardPile", "弃牌堆", _deck.DiscardPile.Count);
+		UpdatePile("CatalogButton", "本场锦囊总览", ResolveSelectedDeck().Count);
 		N<Button>("EndTurnButton").TooltipText = RequiresHeroDeployment() ? "本回合必须先部署一名英雄" : "结束当前回合";
 		_passiveGate.SetCards(_battle.Passives);
 		Clear(_hand); foreach (var card in _deck.Hand) { var tile = _cardScene.Instantiate<CardTile>(); _hand.AddChild(tile); tile.Setup(card); tile.CardChosen += ChooseCard; _hand.RegisterCard(tile); }
 		_hand.CallDeferred(HandFan.MethodName.ArrangeCards, false); RefreshEnemyHand(); RefreshSelection(); if (_battle.IsFinished) DisableAllBattleControls();
+	}
+	private void UpdatePile(string node, string label, int count)
+	{
+		var button = N<Button>(node);
+		button.Text = count.ToString();
+		button.TooltipText = $"{label} · {count}";
 	}
 	private bool HasObviousLegalAction()
 	{

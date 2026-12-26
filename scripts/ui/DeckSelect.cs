@@ -10,7 +10,7 @@ public partial class DeckSelect : Control
     public override void _Ready()
     {
         _cards = CardCatalog.Load();
-        var layout = PeripheralLayout.Build(this, "备战中心", "每套卡组携带 10 张主动锦囊、5 张被动锦囊和当前英雄阵容");
+        var layout = PeripheralLayout.Build(this, "备战中心", "每套卡组携带 10 张主动锦囊、5 张被动锦囊和当前英雄阵容", "deck", "training");
         _create = PeripheralLayout.Button("NewDeckButton", "新建卡组", () => Edit(new DeckPreset { Name = "新卡组" }));
         _create.SizeFlagsHorizontal = SizeFlags.ShrinkEnd;
         layout.AddChild(_create);
@@ -25,7 +25,7 @@ public partial class DeckSelect : Control
     private void Edit(DeckPreset deck)
     {
         DeckPresetStore.EditingPreset = deck;
-        SceneRouter.Instance.GoTo(SceneRouter.Scenes.Prepare);
+        SceneRouter.Instance.GoTo(SceneRouter.Scenes.DeckEdit);
     }
 
     private void RefreshDecks()
@@ -39,7 +39,7 @@ public partial class DeckSelect : Control
             var starter = deck.Id == DeckPresetStore.StarterId;
             var selected = deck.Id == active.Id;
             var valid = DeckPresetStore.IsPlayable(_cards, deck.CardIds);
-            var panel = PeripheralLayout.Panel(_list);
+            var panel = PeripheralLayout.Panel(_list, selected ? "panel_outer" : "panel_inner");
             var row = new HBoxContainer();
             row.AddThemeConstantOverride("separation", 14);
             panel.AddChild(row);
@@ -77,6 +77,7 @@ public partial class DeckSelect : Control
             Title = "删除卡组", DialogText = $"确定删除「{deck.Name}」？",
             OkButtonText = "删除", CancelButtonText = "取消",
         };
+        PeripheralLayout.StyleDialog(confirm);
         AddChild(confirm);
         confirm.Confirmed += () =>
         {

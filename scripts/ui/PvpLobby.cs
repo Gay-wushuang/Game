@@ -83,7 +83,7 @@ public partial class PvpLobby : Control
         AddChild(page);
         page.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         _page = page;
-        _layout = PeripheralLayout.Build(page, "双人切磋", Header(), GoBack);
+        _layout = PeripheralLayout.Build(page, "双人切磋", Header(), "pvp", "orbit", GoBack);
         if (_waiting) WaitingRoom();
         else if (_view == null) Lobby();
         else if (_curtain) Handover();
@@ -120,11 +120,14 @@ public partial class PvpLobby : Control
         Label(online, "局域网对战", 32, Opposing);
         Label(online, "在可信局域网建房。房主将 IP、UDP 端口和房间码告诉另一位玩家。", 23);
         _port = new SpinBox { Name = "RoomPort", MinValue = 1024, MaxValue = 65535, Value = _lastPort, CustomMinimumSize = new(0, 46) };
+        PeripheralLayout.StyleInput(_port.GetLineEdit());
         Label(online, "UDP 端口", 20);
         online.AddChild(_port);
         AddButton(online, "HostBattleButton", "创建房间", Host);
         _ip = new LineEdit { Name = "RoomAddress", Text = _lastAddress, PlaceholderText = "房主的 IP 地址", MaxLength = 120, CustomMinimumSize = new(0, 48) };
         _secret = new LineEdit { Name = "RoomCode", Text = _lastSecret, PlaceholderText = "6 位房间码", MaxLength = 6, CustomMinimumSize = new(0, 48) };
+        PeripheralLayout.StyleInput(_ip);
+        PeripheralLayout.StyleInput(_secret);
         online.AddChild(_ip);
         online.AddChild(_secret);
         AddButton(online, "JoinBattleButton", "加入房间", Join);
@@ -262,6 +265,7 @@ public partial class PvpLobby : Control
         var right = Column(columns);
         Label(right, "战术牌组", 34, Opposing);
         var tactic = new OptionButton { Name = "DeckStyle", CustomMinimumSize = new(0, 56) };
+        PeripheralLayout.StyleButton(tactic);
         foreach (var preset in PvpMatch.Presets) tactic.AddItem(preset.Name);
         tactic.Select(_loadouts[_seat].Preset);
         right.AddChild(tactic);
@@ -291,6 +295,7 @@ public partial class PvpLobby : Control
     private OptionButton HeroSelect(string name, int selected)
     {
         var button = new OptionButton { Name = name, CustomMinimumSize = new Vector2(0, 58) };
+        PeripheralLayout.StyleButton(button);
         foreach (var hero in _heroes)
             button.AddItem($"{hero.display_name} · {hero.TypeName()} · 生命 {(int)Math.Ceiling(hero.max_hp * .6)} · 攻击 {hero.attack}");
         button.Select(selected);
@@ -301,11 +306,14 @@ public partial class PvpLobby : Control
     {
         var view = _view!;
         var ownTurn = view.ActiveSeat == _seat;
+        _layout.AddThemeConstantOverride("separation", 12);
         var header = new HBoxContainer();
-        header.AddThemeConstantOverride("separation", 24);
+        header.AddThemeConstantOverride("separation", 14);
         _layout.AddChild(header);
-        var turn = Label(header, $"第 {view.Round}/{PvpMatch.RoundLimit} 轮　{(ownTurn ? "你的回合" : "对手回合")}　AP {view.ActionPoints}", 30, ownTurn ? Accent : Muted);
+        var turn = Label(header, $"第 {view.Round}/{PvpMatch.RoundLimit} 轮　{(ownTurn ? "你的回合" : "对手回合")}", 30, ownTurn ? Accent : Muted);
         turn.AutowrapMode = TextServer.AutowrapMode.Off;
+        header.AddChild(AcademyArt.Emblem("energy", 36));
+        Label(header, $"AP {view.ActionPoints}", 28, Accent).AutowrapMode = TextServer.AutowrapMode.Off;
         if (!_local)
         {
             _timer = Label(header, $"剩余 {(_hosting ? ClockSeconds : _guestSeconds)} 秒", 20);
@@ -318,8 +326,7 @@ public partial class PvpLobby : Control
         var field = Column(sections, 2.1f);
         var selected = view.Hand.FirstOrDefault(card => card.InstanceId == _selectedCard);
         var chosen = selected == null ? null : _cards.GetValueOrDefault(selected.DefinitionId);
-        Label(field, $"对手　手牌 {view.OpponentHandCount}　伏牌 {view.OpponentTrapCount}/{PvpMatch.GateCapacity}" +
-            (view.OpponentHasReserve ? "　尚有后援" : ""), 24, Opposing);
+        BattleSide(field, view, opponent: true);
         var enemy = new HBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
         enemy.AddThemeConstantOverride("separation", 16);
         field.AddChild(enemy);
@@ -335,7 +342,7 @@ public partial class PvpLobby : Control
                 else Submit(PvpActionKind.Attack, _selectedHero, slot);
             });
         }
-        Label(field, "我方　伏牌 " + (view.OwnTraps.Length == 0 ? "空" : string.Join(" / ", view.OwnTraps.Select(id => _cards[id].display_name))), 23, Friendly);
+        BattleSide(field, view, opponent: false);
         var ally = new HBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
         ally.AddThemeConstantOverride("separation", 16);
         field.AddChild(ally);
@@ -369,39 +376,138 @@ public partial class PvpLobby : Control
                 button.Disabled = !selected.Playable || _sending;
             }
             if (view.CanRedraw)
-                AddButton(detail, "RedrawDuelCardButton", "替换这张牌（仅首轮一次）", () => Submit(PvpActionKind.Redraw, card: _selectedCard)).Disabled = _sending;
+            {
+                var redraw = AddButton(detail, "RedrawDuelCardButton", "替换这张牌（仅首轮一次）", () => Submit(PvpActionKind.Redraw, card: _selectedCard));
+                redraw.Icon = AcademyArt.Icon("draw");
+                redraw.AddThemeConstantOverride("icon_max_width", 32);
+                redraw.Disabled = _sending;
+            }
         }
         else if (_selectedHero >= 0)
             Label(detail, "选择一名敌方英雄发起普通攻击。", 21);
-        var record = new RichTextLabel { Text = string.Join("\n", view.Log), FitContent = true, SizeFlagsVertical = SizeFlags.ExpandFill };
+        var record = new RichTextLabel { Text = string.Join("\n", view.Log), ScrollFollowing = true, SizeFlagsVertical = SizeFlags.ExpandFill };
         record.AddThemeFontSizeOverride("normal_font_size", 19);
         detail.AddChild(record);
         var bottom = new HBoxContainer();
         bottom.AddThemeConstantOverride("separation", 9);
         _layout.AddChild(bottom);
-        var hand = new HFlowContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        hand.AddThemeConstantOverride("h_separation", 8);
-        bottom.AddChild(hand);
-        if (view.Hand.Length == 0) Label(hand, ownTurn ? "当前没有手牌" : "等待对手结束回合", 22).AutowrapMode = TextServer.AutowrapMode.Off;
-        foreach (var card in view.Hand)
+        if (view.Hand.Length == 0)
         {
-            var definition = _cards[card.DefinitionId];
-            var button = AddButton(hand, "DuelCard", $"{definition.display_name}\n{(definition.card_kind == CardDefinition.CardKind.Passive ? "伏牌" : "锦囊")} · {card.Cost} AP", () =>
-            {
-                _selectedHero = -1;
-                _selectedCard = _selectedCard == card.InstanceId ? "" : card.InstanceId;
-                _status = "";
-                Render();
-            });
-            button.CustomMinimumSize = new Vector2(142, 76);
-            button.AddThemeFontSizeOverride("font_size", 17);
-            button.Modulate = card.InstanceId == _selectedCard ? new Color(1.4f, 1.15f, .75f) : card.Playable ? Colors.White : new Color(.77f, .78f, .82f);
-            button.TooltipText = definition.rules_text;
+            bottom.AddChild(AcademyArt.Emblem("draw"));
+            var empty = Label(bottom, ownTurn ? "当前没有手牌" : "等待对手结束回合", 22);
+            empty.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+            empty.VerticalAlignment = VerticalAlignment.Center;
         }
-        var actions = new VBoxContainer();
+        else
+        {
+            var hand = new HandFan { Name = "DuelHand", SizeFlagsHorizontal = SizeFlags.ExpandFill, CustomMinimumSize = new(0, CardTile.NativeSize.Y + 28) };
+            bottom.AddChild(hand);
+            hand.SetSelected(Array.FindIndex(view.Hand, card => card.InstanceId == _selectedCard));
+            foreach (var card in view.Hand)
+            {
+                var definition = _cards[card.DefinitionId];
+                var tile = new CardTile { Name = "DuelCard" };
+                hand.AddChild(tile);
+                tile.Setup(new CardInstance(definition, instanceId: card.InstanceId) { RuntimeCostOverride = card.Cost });
+                tile.TooltipText = definition.rules_text;
+                // 即使 AP 不够，首轮仍可选择这张牌换牌。
+                tile.Modulate = card.Playable ? Colors.White : new Color(.70f, .72f, .78f);
+                tile.CardChosen += _ => SelectDuelCard(_selectedCard == card.InstanceId ? "" : card.InstanceId);
+                tile.DetailRequested += _ => SelectDuelCard(card.InstanceId);
+            }
+        }
+        var actions = new VBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
         bottom.AddChild(actions);
         AddButton(actions, "DuelEndTurnButton", "结束回合", () => Submit(PvpActionKind.EndTurn)).Disabled = !ownTurn || _sending;
         AddButton(actions, "DuelConcedeButton", "认输", ConfirmConcede).Disabled = _sending;
+    }
+
+    private void SelectDuelCard(string instanceId)
+    {
+        _selectedHero = -1;
+        _selectedCard = instanceId;
+        _status = "";
+        Render();
+    }
+
+    private void BattleSide(Container field, PvpView view, bool opponent)
+    {
+        var row = new HBoxContainer();
+        row.AddThemeConstantOverride("separation", 12);
+        field.AddChild(row);
+        Label(row, opponent ? "对手" : "我方", 23, opponent ? Opposing : Friendly).AutowrapMode = TextServer.AutowrapMode.Off;
+        var count = opponent ? view.OpponentTrapCount : view.OwnTraps.Length;
+        void OpenGate() => ShowDuelTraps(field, view, opponent);
+        var gate = AddButton(row, opponent ? "DuelEnemyGate" : "DuelOwnGate", $"战门 {count}/{PvpMatch.GateCapacity}", OpenGate);
+        gate.Disabled = count == 0;
+        gate.CustomMinimumSize = new Vector2(0, 38);
+        gate.AddThemeFontSizeOverride("font_size", 18);
+        gate.TooltipText = opponent ? "查看对手盖放的卡背" : "查看我方伏牌和效果";
+        MiniBacks(row, count, OpenGate);
+        if (opponent)
+        {
+            Label(row, $"手牌 {view.OpponentHandCount}", 19).AutowrapMode = TextServer.AutowrapMode.Off;
+            MiniBacks(row, view.OpponentHandCount);
+            if (view.OpponentHasReserve) Label(row, "尚有后援", 19).AutowrapMode = TextServer.AutowrapMode.Off;
+        }
+        else if (count > 0)
+            Label(row, string.Join(" / ", view.OwnTraps.Select(id => _cards[id].display_name)), 19, Friendly).SizeFlagsHorizontal = SizeFlags.ExpandFill;
+    }
+
+    private static void MiniBacks(Container row, int count, Action? open = null)
+    {
+        if (count == 0) return;
+        var stack = new HBoxContainer { SizeFlagsVertical = SizeFlags.ShrinkCenter };
+        stack.AddThemeConstantOverride("separation", -13);
+        if (open != null)
+        {
+            stack.MouseDefaultCursorShape = CursorShape.PointingHand;
+            stack.GuiInput += input =>
+            {
+                if (input is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true }) open();
+            };
+        }
+        row.AddChild(stack);
+        for (var i = 0; i < count; i++)
+        {
+            var back = CardTile.CreateBackTexture();
+            back.CustomMinimumSize = new Vector2(28, 36);
+            stack.AddChild(back);
+        }
+    }
+
+    private void ShowDuelTraps(Container field, PvpView view, bool opponent)
+    {
+        var popup = new PopupPanel { Name = "DuelTrapPreview", Unresizable = true };
+        popup.AddThemeStyleboxOverride("panel", AcademyArt.Box("panel_inner"));
+        field.AddChild(popup);
+        popup.PopupHide += popup.QueueFree;
+        var row = new HBoxContainer();
+        row.AddThemeConstantOverride("separation", 18);
+        popup.AddChild(row);
+        if (opponent)
+        {
+            for (var i = 0; i < view.OpponentTrapCount; i++)
+            {
+                var back = CardTile.CreateBackTexture();
+                back.CustomMinimumSize = CardTile.NativeSize;
+                row.AddChild(back);
+            }
+        }
+        else
+        {
+            foreach (var id in view.OwnTraps)
+            {
+                var definition = _cards[id];
+                var column = new VBoxContainer { CustomMinimumSize = new Vector2(280, 0) };
+                row.AddChild(column);
+                var card = new CardTile { MouseFilter = MouseFilterEnum.Ignore };
+                column.AddChild(card);
+                card.Setup(new CardInstance(definition));
+                Label(column, definition.rules_text, 18);
+            }
+        }
+        popup.PopupCentered();
     }
 
     private void UnitTile(Container row, PvpHeroView? hero, Color color, bool clickable, bool selected, Action action, string? deployment = null)
@@ -410,12 +516,14 @@ public partial class PvpLobby : Control
         button.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         button.SizeFlagsVertical = SizeFlags.ExpandFill;
         button.Disabled = !clickable;
-        button.CustomMinimumSize = new Vector2(0, 164);
-        if (selected)
-            button.AddThemeStyleboxOverride("normal", PeripheralLayout.Box(new Color(.25f, .19f, .11f), Accent));
+        button.CustomMinimumSize = new Vector2(0, 180);
+        var frame = AcademyArt.Box(color == Opposing ? "slot_enemy" : "slot_ally");
+        if (selected) frame.ModulateColor = new Color(1.45f, 1.25f, .75f);
+        button.AddThemeStyleboxOverride("normal", frame);
+        button.AddThemeStyleboxOverride("disabled", frame);
         var body = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore, Alignment = BoxContainer.AlignmentMode.Center };
         button.AddChild(body);
-        body.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect, margin: 16);
+        body.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect, margin: 10);
         body.AddThemeConstantOverride("separation", 18);
         if (hero == null)
         {
@@ -423,14 +531,16 @@ public partial class PvpLobby : Control
             return;
         }
         var definition = Array.Find(_heroes, item => item.id.ToString() == hero.Id);
-        var art = definition?.idle_artwork ?? definition?.artwork;
+        var idle = definition?.idle_artwork ?? definition?.artwork;
+        var art = hero.Hp > 0 ? idle : definition?.defeated_artwork ?? idle;
         if (art != null)
         {
             body.AddChild(new TextureRect
             {
                 Texture = art, TextureFilter = TextureFilterEnum.Nearest,
                 StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
-                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, CustomMinimumSize = new Vector2(116, 0),
+                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, CustomMinimumSize = new Vector2(128, 160),
+                FlipH = color == Opposing,
                 Modulate = hero.Hp > 0 ? Colors.White : new Color(.42f, .42f, .45f),
                 MouseFilter = MouseFilterEnum.Ignore,
             });
@@ -438,9 +548,19 @@ public partial class PvpLobby : Control
         var info = new VBoxContainer { Alignment = BoxContainer.AlignmentMode.Center, MouseFilter = MouseFilterEnum.Ignore, SizeFlagsHorizontal = SizeFlags.ExpandFill };
         body.AddChild(info);
         Label(info, $"{hero.Name}　{hero.Class}", 24, color);
-        Label(info, $"HP {hero.Hp}/{hero.MaxHp}　ATK {hero.Attack}" + (hero.Stars > 0 ? $"　★{hero.Stars}" : ""), 20);
+        var stats = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+        info.AddChild(stats);
+        stats.AddChild(AcademyArt.Emblem("heart", 24));
+        Label(stats, $"{hero.Hp}/{hero.MaxHp}　ATK {hero.Attack}" + (hero.Stars > 0 ? $"　★{hero.Stars}" : ""), 20)
+            .AutowrapMode = TextServer.AutowrapMode.Off;
         if (hero.Shield > 0 || hero.Hp == 0 || deployment != null)
-            Label(info, deployment ?? (hero.Hp > 0 ? $"护盾 {hero.Shield}" : "已倒下"), 18, Accent);
+        {
+            var status = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+            info.AddChild(status);
+            if (hero.Shield > 0 && hero.Hp > 0 && deployment == null) status.AddChild(AcademyArt.Emblem("shield", 24));
+            Label(status, deployment ?? (hero.Hp > 0 ? $"护盾 {hero.Shield}" : "已倒下"), 18, Accent)
+                .AutowrapMode = TextServer.AutowrapMode.Off;
+        }
     }
 
     private void Result()
@@ -462,6 +582,7 @@ public partial class PvpLobby : Control
     private void ConfirmConcede()
     {
         var modal = new ConfirmationDialog { Title = "确认认输", DialogText = "认输会将本局胜利记给对手。", OkButtonText = "认输" };
+        PeripheralLayout.StyleDialog(modal);
         AddChild(modal);
         modal.Confirmed += () => { modal.QueueFree(); Submit(PvpActionKind.Concede); };
         modal.Canceled += modal.QueueFree;
@@ -535,6 +656,7 @@ public partial class PvpLobby : Control
         if (_curtain && _view is { ActiveSeat: >= 0, Winner: PvpMatch.Ongoing })
         {
             var modal = new ConfirmationDialog { Title = "退出同屏对战", DialogText = "结束本局并返回房间列表。", OkButtonText = "退出" };
+            PeripheralLayout.StyleDialog(modal);
             AddChild(modal);
             modal.Confirmed += () => { modal.QueueFree(); EndSession(); _status = ""; Render(); };
             modal.Canceled += modal.QueueFree;

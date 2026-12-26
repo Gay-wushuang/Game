@@ -9,7 +9,7 @@ public partial class ChallengeUi : Control
 
     public override void _Ready()
     {
-        var shell = PeripheralLayout.Build(this, "学院挑战", "完成规则各异的考核，打破个人纪录并取得奖牌。");
+        var shell = PeripheralLayout.Build(this, "学院挑战", "完成规则各异的考核，打破个人纪录并取得奖牌。", "challenge", "archive");
         var body = new HBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
         body.AddThemeConstantOverride("separation", 24);
         shell.AddChild(body);

@@ -18,6 +18,15 @@ public partial class BattleRightSidebar : Control
 	{
 		_commanderOverview = GetNode<Control>("%CommanderOverview");
 		_detailView = GetNode<Control>("%DetailView");
+		_detailView.AddThemeStyleboxOverride("panel", AcademyArt.Box("panel_inner", 0));
+		var commanders = GetNode<VBoxContainer>("CommanderOverview/CommanderContent");
+		var enemy = AcademyArt.Emblem("arena", 52);
+		var player = AcademyArt.Emblem("heroes", 52);
+		commanders.AddChild(enemy);
+		commanders.MoveChild(enemy, 0);
+		commanders.AddChild(player);
+		commanders.MoveChild(player, commanders.GetChildCount() - 2);
+		commanders.AddThemeConstantOverride("separation", 8);
 		_detailTitle = GetNode<Label>("%DetailTitle");
 		_detailText = GetNode<RichTextLabel>("%DetailText");
 		GetNode<Button>("%CloseDetailButton").Pressed += ShowCommanderOverview;

@@ -29,7 +29,7 @@ public partial class LevelSelect : Control
 
         var handlingBattleSave = manager.PendingSave != null;
         var layout = PeripheralLayout.Build(this, handlingBattleSave ? "对局存档" : "故事模式",
-            handlingBattleSave ? "管理正在进行的战斗" : "星轨卡牌学院 · 故事档案", Back);
+            handlingBattleSave ? "管理正在进行的战斗" : "星轨卡牌学院 · 故事档案", "story", "forest", Back);
 
         if (!handlingBattleSave) BuildCampaignCards(layout);
         _saveHint = GetNode<Label>("%SaveHint");
@@ -39,7 +39,11 @@ public partial class LevelSelect : Control
         row.AddThemeConstantOverride("separation", 16);
         layout.AddChild(row);
 
-        _deleteConfirm = GetNode<ConfirmationDialog>("%DeleteConfirm"); _loadConfirm = GetNode<ConfirmationDialog>("%LoadConfirm"); _loadConfirm.AddButton("自动保存后读取", false, "autosave");
+        _deleteConfirm = GetNode<ConfirmationDialog>("%DeleteConfirm");
+        _loadConfirm = GetNode<ConfirmationDialog>("%LoadConfirm");
+        PeripheralLayout.StyleDialog(_deleteConfirm);
+        PeripheralLayout.StyleDialog(_loadConfirm);
+        PeripheralLayout.StyleButton(_loadConfirm.AddButton("自动保存后读取", false, "autosave"));
         _deleteConfirm.Confirmed += ConfirmDelete; _loadConfirm.Confirmed += () => StartLoad(_loadSlot); _loadConfirm.CustomAction += action => { if (action == "autosave") AutoSaveThenLoad(); };
         for (var i = 0; i < GameSaveManager.SlotCount; i++)
         {
@@ -87,6 +91,7 @@ public partial class LevelSelect : Control
         {
             Title = "删除故事档案", OkButtonText = "确定删除", CancelButtonText = "取消",
         };
+        PeripheralLayout.StyleDialog(confirm);
         AddChild(confirm);
         var deleteSlot = 0;
         confirm.Confirmed += () =>
@@ -108,6 +113,23 @@ public partial class LevelSelect : Control
             });
             open.SizeFlagsVertical = SizeFlags.ExpandFill;
             column.AddChild(open);
+            var face = new VBoxContainer
+            {
+                Name = "Contents", Alignment = BoxContainer.AlignmentMode.Center, MouseFilter = MouseFilterEnum.Ignore,
+            };
+            face.AddThemeConstantOverride("separation", 16);
+            open.AddChild(face);
+            face.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect, margin: 14);
+            var symbol = AcademyArt.Emblem("compass");
+            symbol.Name = "Symbol";
+            face.AddChild(symbol);
+            var heading = PeripheralLayout.Label($"档案 {slot}", 28, new Color(1, .87f, .62f));
+            heading.HorizontalAlignment = HorizontalAlignment.Center;
+            face.AddChild(heading);
+            var details = PeripheralLayout.Label("", 21, Colors.White);
+            details.Name = "Progress";
+            details.HorizontalAlignment = HorizontalAlignment.Center;
+            face.AddChild(details);
             open.Owner = this;
             open.UniqueNameInOwner = true;
             _campaignOpen[i] = open;
@@ -155,7 +177,9 @@ public partial class LevelSelect : Control
             var progress = save == null ? (occupied ? "档案损坏" : "新建故事档案") :
                 $"继续 · {save.ClearedStages.Count}/{StoryRun.Stages.Count} 关\n{stage?.Name ?? "森林入口"}\n" +
                 $"功勋 {save.Merit} · {(long)TimeSpan.FromSeconds(Math.Clamp(save.PlayedSeconds, 0, 3_155_760_000L)).TotalMinutes} 分钟\n{save.SavedAt:yyyy-MM-dd HH:mm}";
-            _campaignOpen[i].Text = $"档案 {slot}\n\n{progress}";
+            _campaignOpen[i].GetNode<Label>("Contents/Progress").Text = progress;
+            _campaignOpen[i].GetNode<TextureRect>("Contents/Symbol").Texture = AcademyArt.Icon(save == null ? "compass" : "story");
+            _campaignOpen[i].AccessibilityName = $"档案 {slot}　{progress}";
             _campaignOpen[i].Disabled = occupied && save == null;
             _campaignCopy[i].Disabled = save == null || empty == 0;
             _campaignDelete[i].Disabled = !occupied;

@@ -16,7 +16,7 @@ public partial class LabUi : Control
     public override void _Ready()
     {
         _heroes = GD.Load<TrainingContent>("res://data/training_content.tres").heroes.OrderBy(hero => hero.character_number).ToArray();
-        var layout = PeripheralLayout.Build(this, "研发基地", "每名英雄只能配置一条路线。已解锁的路线可随时免费切换。");
+        var layout = PeripheralLayout.Build(this, "研发基地", "每名英雄只能配置一条路线。已解锁的路线可随时免费切换。", "lab", "lab");
         if (_heroes.Length == 0)
         {
             layout.AddChild(PeripheralLayout.Label("英雄资料无法载入。", 22, Colors.White));
@@ -38,6 +38,9 @@ public partial class LabUi : Control
                 Refresh();
             });
             button.ToggleMode = true;
+            button.Icon = hero.idle_artwork ?? hero.artwork;
+            button.AddThemeConstantOverride("icon_max_width", 56);
+            button.AddThemeConstantOverride("h_separation", 12);
             button.SizeFlagsHorizontal = SizeFlags.ExpandFill;
             _heroPicker.AddChild(button);
         }
@@ -57,6 +60,7 @@ public partial class LabUi : Control
         {
             Name = "ResearchConfirm", Title = "确认投入", OkButtonText = "开始研发", CancelButtonText = "取消", Exclusive = true,
         };
+        PeripheralLayout.StyleDialog(_confirmation);
         AddChild(_confirmation);
         _confirmation.Confirmed += FinishResearch;
         _confirmation.Canceled += () => _pending = null;
@@ -86,14 +90,20 @@ public partial class LabUi : Control
 
     private void BuildBranch(ResearchBranch branch, int rank, bool equipped, int balance)
     {
-        var panel = PeripheralLayout.Panel(_branches);
+        var panel = PeripheralLayout.Panel(_branches, equipped ? "panel_outer" : "panel_inner");
         panel.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        if (equipped) panel.AddThemeStyleboxOverride("panel", PeripheralLayout.Box(new(.10f, .09f, .13f), new(.79f, .52f, .35f)));
         var body = new VBoxContainer();
         body.AddThemeConstantOverride("separation", 20);
         panel.AddChild(body);
 
-        body.AddChild(PeripheralLayout.Label(branch.Name, 32, Colors.White));
+        var heading = new HBoxContainer();
+        heading.AddThemeConstantOverride("separation", 16);
+        body.AddChild(heading);
+        heading.AddChild(AcademyArt.Emblem(branch.Id switch { "ward" => "shield", "vitality" => "heart", _ => "energy" }, 48));
+        var title = PeripheralLayout.Label(branch.Name, 32, Colors.White);
+        title.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        title.VerticalAlignment = VerticalAlignment.Center;
+        heading.AddChild(title);
         body.AddChild(PeripheralLayout.Label(equipped ? "当前配置" : rank > 0 ? $"已研发至 {rank} 阶" : "尚未研发", 21, Gold));
         body.AddChild(PeripheralLayout.Label(Usage(branch.Id), 21, Colors.White));
         for (var level = 1; level <= PlayerProgress.MaxRank; level++)

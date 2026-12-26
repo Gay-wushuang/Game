@@ -10,7 +10,7 @@ public partial class CardTile : Button
         card.RuntimeCostOverride < 0 && card.Definition.cost_mode is "VARIABLE_AP" or "ALL_CURRENT" or "MAX_AP"
             ? "X" : card.CurrentCost().ToString();
     public bool FaceDown => _faceDown;
-    private bool _faceDown; private string _baseText = "";
+    private bool _faceDown;
     private bool _visualHovered, _visualSelected, _lastDisabled;
     public void Setup(CardInstance value, bool showBack = false, bool small = false)
     {
@@ -19,13 +19,16 @@ public partial class CardTile : Button
         CustomMinimumSize = NativeSize;
         SizeFlagsHorizontal = showBack ? SizeFlags.ExpandFill : SizeFlags.ShrinkCenter;
         SizeFlagsVertical = showBack ? SizeFlags.ExpandFill : SizeFlags.ShrinkCenter;
-        foreach (var child in GetChildren()) child.QueueFree();
-        Flat = false;
-        ClipText = true; TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        foreach (var child in GetChildren())
+        {
+            RemoveChild(child);
+            child.QueueFree();
+        }
+        Flat = true;
+        Text = "";
+        Disabled = !showBack && !Card.CanPlay;
         if (showBack)
         {
-            Disabled = false;
-            Text = "";
             TooltipText = "敌方手牌";
             var back = CreateBackTexture();
             AddChild(back);
@@ -33,30 +36,10 @@ public partial class CardTile : Button
         }
         else
         {
-            var kind = Card.Definition.card_kind == CardDefinition.CardKind.Passive ? "被动" : "主动";
-            var cooldown = Card.CooldownRemaining > 0 ? $"\n冷却 {Card.CooldownRemaining}" : "";
-            _baseText = $"AP {CostText(Card)}\n\n{Card.Definition.display_name}\n\n{kind}{cooldown}";
-            Disabled = Card.CooldownRemaining > 0;
-            TooltipText = Disabled ? $"冷却剩余 {Card.CooldownRemaining} 回合，暂时不能打出" : "左键选择并预览卡牌";
-            if (LoadVisualScene(Card.Definition) is { } visualScene)
-            {
-                Text = "";
-                Flat = true;
-                var visual = visualScene.Instantiate<CardVisual>();
-                AddChild(visual);
-                CenterVisual(visual);
-                visual.Bind(Card);
-            }
-            else
-            {
-                Text = "";
-                AddCardLabel($"AP {CostText(Card)}", 16, 14, 160, 30, 20, new Color(.80f, .42f, .51f));
-                AddCardLabel("◆", 16, 54, 160, 70, 38, new Color(.42f, .26f, .34f));
-                AddCardLabel(Card.Definition.display_name, 10, 145, 172, 38, 20, new Color(.9f, .91f, .94f));
-                AddCardLabel(kind + cooldown, 10, 188, 172, 42, 15, new Color(.62f, .69f, .75f));
-                var cardStyle = new StyleBoxFlat { BgColor = new Color(.07f, .10f, .14f), BorderColor = new Color(.35f, .48f, .57f), BorderWidthLeft = 2, BorderWidthRight = 2, BorderWidthTop = 2, BorderWidthBottom = 2, CornerRadiusTopLeft = 7, CornerRadiusTopRight = 7, CornerRadiusBottomLeft = 7, CornerRadiusBottomRight = 7 };
-                foreach (var state in new[] { "normal", "hover", "pressed", "disabled", "focus" }) AddThemeStyleboxOverride(state, cardStyle);
-            }
+            ClearActionPreview();
+            var visual = CreateVisual();
+            AddChild(visual);
+            CenterVisual(visual);
         }
         UpdateVisualState();
         if (GetParent() is HandFan fan) fan.ArrangeCards();
@@ -72,7 +55,12 @@ public partial class CardTile : Button
 
     public override void _Ready()
     {
-        Pressed += () => CardChosen?.Invoke(Card);
+        Pressed += () => { if (!_faceDown) CardChosen?.Invoke(Card); };
+        GuiInput += input =>
+        {
+            if (input is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Right })
+                RequestDetail();
+        };
         MouseEntered += () => { _visualHovered = true; UpdateVisualState(); };
         MouseExited += () => { _visualHovered = false; UpdateVisualState(); };
     }
@@ -90,23 +78,8 @@ public partial class CardTile : Button
     public void RequestDetail() { if (!_faceDown) DetailRequested?.Invoke(Card); }
     public override Variant _GetDragData(Vector2 atPosition)
     {
-        if (_faceDown) return default;
-        Control preview;
-        if (LoadVisualScene(Card.Definition) is { } visualScene)
-        {
-            var visual = visualScene.Instantiate<CardVisual>();
-            visual.Bind(Card);
-            preview = visual;
-        }
-        else
-        {
-            preview = new Button { Text = _baseText };
-        }
-        preview.CustomMinimumSize = NativeSize;
-        preview.MouseFilter = MouseFilterEnum.Ignore;
-        preview.Rotation = 0;
-        preview.Scale = Vector2.One;
-        SetDragPreview(preview);
+        if (_faceDown || Disabled) return default;
+        SetDragPreview(CreateVisual());
         Rotation = 0;
         ZIndex = 60;
         return GetInstanceId();
@@ -123,29 +96,18 @@ public partial class CardTile : Button
     public void ClearActionPreview()
     {
         if (_faceDown) return;
-        Text = HasFormalVisual() || GetChildCount() > 0 ? "" : _baseText;
-        TooltipText = Disabled ? $"冷却剩余 {Card.CooldownRemaining} 回合，暂时不能打出" : "左键选择并预览卡牌";
-    }
-    private void AddCardLabel(string text, float x, float y, float width, float height, int fontSize, Color color)
-    {
-        var label = new Label { Text = text, Position = new Vector2(x, y), Size = new Vector2(width, height), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, MouseFilter = MouseFilterEnum.Ignore, ClipText = true };
-        label.AddThemeFontSizeOverride("font_size", fontSize);
-        label.AddThemeColorOverride("font_color", color);
-        AddChild(label);
+        TooltipText = Card.CanPlay ? "左键选择并预览卡牌" : $"冷却剩余 {Card.CooldownRemaining} 回合，暂时不能打出";
     }
 
-    private static PackedScene? LoadVisualScene(CardDefinition definition)
+    private CardVisual CreateVisual()
     {
-        var fileName = definition.id.ToString();
+        var fileName = Card.Definition.id.ToString();
         if (fileName.StartsWith("card_", System.StringComparison.Ordinal)) fileName = fileName[5..];
         var path = $"res://scenes/ui/cards/cards/{fileName}.tscn";
-        return ResourceLoader.Exists(path, "PackedScene") ? GD.Load<PackedScene>(path) : null;
-    }
-
-    private bool HasFormalVisual()
-    {
-        foreach (var child in GetChildren()) if (child is CardVisual) return true;
-        return false;
+        if (!ResourceLoader.Exists(path, "PackedScene")) path = "res://scenes/components/card_visual.tscn";
+        var visual = GD.Load<PackedScene>(path).Instantiate<CardVisual>();
+        visual.Bind(Card);
+        return visual;
     }
 
     private static void CenterVisual(CardVisual visual)
