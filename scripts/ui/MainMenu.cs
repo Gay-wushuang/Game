@@ -12,6 +12,7 @@ public partial class MainMenu : Control
     public override void _Ready()
     {
         GetViewport().SizeChanged += UpdateFontSizes;
+        DisplaySettings.Load();
         AudioManager.Instance?.PlayMainMenuMusic();
         MouseFilter = MouseFilterEnum.Ignore;
         var bg = new TextureRect { Texture = GD.Load<Texture2D>(Art + "background.png"), ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCovered, MouseFilter = MouseFilterEnum.Ignore };
@@ -24,12 +25,20 @@ public partial class MainMenu : Control
         Menu("LabButton", "研发基地", 525, "secondary", SceneRouter.Scenes.Lab);
         Menu("PrepareButton", "备战中心", 630, "secondary", SceneRouter.Scenes.DeckSelect);
         var exit = new Button { Name = "ExitButton", Text = "◇  退出游戏", Alignment = HorizontalAlignment.Left, MouseDefaultCursorShape = CursorShape.PointingHand }; AddChild(exit); Rect(exit, 78, 750, 245, 804); Font(exit, 23); Empty(exit); exit.Pressed += () => GetTree().Quit();
-        Image("notice.svg", 1470, 73, 1860, 238); Label("公告", 1538, 101, 1630, 136, 26, Text); Label("公告内容区域 · 示例", 1506, 169, 1820, 204, 21, Text);
+        var campaign = StoryRun.Latest();
+        var lastStage = StoryRun.FindStage(campaign?.LastStage ?? 0);
+        var deck = DeckPresetStore.Active(CardCatalog.Load());
+        Image("notice.svg", 1470, 73, 1860, 330);
+        Label("游戏进度", 1538, 101, 1790, 136, 26, Text);
+        Label($"故事通关 {campaign?.ClearedStages.Count ?? 0}/{StoryRun.Stages.Count}", 1506, 195, 1820, 224, 21, Text);
+        Label(lastStage == null ? "最近游玩 · 尚无记录" : "最近游玩 · " + lastStage.Name, 1506, 227, 1820, 256, 20, Text);
+        Label("出战 · " + deck.Name, 1506, 259, 1820, 288, 19, Text);
         var bar = new ColorRect { Color = new Color(.035f,.04f,.06f,.96f), MouseFilter = MouseFilterEnum.Ignore }; AddChild(bar); Rect(bar, 0, 958, 1920, 1080); Line(0, 958, 1920, 960, new Color(.58f,.50f,.55f)); Line(0, 958, 250, 961, new Color(.75f,.2f,.27f));
-        Image("player_badge.svg", 57, 980, 133, 1056); Label("玩家名称 · 示例", 150, 987, 325, 1020, 23, Text); Label("等级 1", 150, 1025, 290, 1050, 17, Text); Label("经验 · 示例", 337, 986, 490, 1015, 18, Text);
-        var progress = new ProgressBar { Value = 32, ShowPercentage = false, MouseFilter = MouseFilterEnum.Ignore }; AddChild(progress); Rect(progress, 337, 1024, 587, 1032); progress.AddThemeStyleboxOverride("background", Box(new Color(.27f,.26f,.29f), Colors.Transparent, 0)); progress.AddThemeStyleboxOverride("fill", Box(new Color(.74f,.22f,.29f), Colors.Transparent, 0)); Label("320 / 1000", 599, 1014, 690, 1041, 16, Text);
-        Line(704, 986, 705, 1048, new Color(.6f,.57f,.6f,.45f)); Line(1510, 986, 1511, 1048, new Color(.6f,.57f,.6f,.45f));
-        for (int i=0; i<3; i++) { int x=760+i*239; Image($"currency_{i+1}.svg", x, 997, x+24, 1035); Label($"货币 {i+1} · XXX", x+40, 1002, x+220, 1033, 21, Text); }
+        Image("player_badge.svg", 57, 980, 133, 1056);
+        Label("学院指挥官", 150, 987, 325, 1020, 23, Text);
+        Label($"故事功勋 {campaign?.Merit ?? 0}", 150, 1025, 315, 1050, 17, Text);
+        Line(337, 986, 338, 1048, new Color(.6f,.57f,.6f,.45f));
+        Label($"学院补给 {PlayerProgress.Read().Supplies}", 365, 1000, 650, 1035, 21, Text);
         var settings = new Button { Name = "SettingsButton", Text = "设置", Alignment = HorizontalAlignment.Left, MouseDefaultCursorShape = CursorShape.PointingHand }; AddChild(settings); Rect(settings, 1747, 990, 1845, 1045); Font(settings, 20); Empty(settings); settings.Pressed += () => SceneRouter.Instance.GoTo(SceneRouter.Scenes.Settings); Image("settings.svg", 1795, 996, 1835, 1038);
     }
     private void Menu(string name, string title, int y, string type, string target)

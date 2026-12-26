@@ -1,5 +1,90 @@
 using Godot;
+using System.Linq;
+
 public partial class DeckSelect : Control
 {
-    public override void _Ready() => PeripheralLayout.Empty(this, "备战中心", "卡组", "当前没有可管理的卡组。");
+    private Godot.Collections.Array<CardDefinition> _cards = [];
+    private VBoxContainer _list = null!;
+    private Button _create = null!;
+
+    public override void _Ready()
+    {
+        _cards = CardCatalog.Load();
+        var layout = PeripheralLayout.Build(this, "备战中心", "每套卡组携带 10 张主动锦囊、5 张被动锦囊和当前英雄阵容");
+        _create = PeripheralLayout.Button("NewDeckButton", "新建卡组", () => Edit(new DeckPreset { Name = "新卡组" }));
+        _create.SizeFlagsHorizontal = SizeFlags.ShrinkEnd;
+        layout.AddChild(_create);
+        var scroll = new ScrollContainer { SizeFlagsVertical = SizeFlags.ExpandFill, HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
+        layout.AddChild(scroll);
+        _list = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _list.AddThemeConstantOverride("separation", 14);
+        scroll.AddChild(_list);
+        RefreshDecks();
+    }
+
+    private void Edit(DeckPreset deck)
+    {
+        DeckPresetStore.EditingPreset = deck;
+        SceneRouter.Instance.GoTo(SceneRouter.Scenes.Prepare);
+    }
+
+    private void RefreshDecks()
+    {
+        foreach (var child in _list.GetChildren()) { _list.RemoveChild(child); child.QueueFree(); }
+        var active = DeckPresetStore.Active(_cards);
+        var decks = DeckPresetStore.All(_cards);
+        _create.Disabled = decks.Count > DeckPresetStore.MaxCustomPresets;
+        foreach (var deck in decks)
+        {
+            var starter = deck.Id == DeckPresetStore.StarterId;
+            var selected = deck.Id == active.Id;
+            var valid = DeckPresetStore.IsPlayable(_cards, deck.CardIds);
+            var panel = PeripheralLayout.Panel(_list);
+            var row = new HBoxContainer();
+            row.AddThemeConstantOverride("separation", 14);
+            panel.AddChild(row);
+            var subtitle = valid ? $"10 主动 · 5 被动{(starter ? " · 初始卡组" : $" · {deck.UpdatedAt:yyyy-MM-dd HH:mm}")}" : "有卡牌变更，请编辑后使用";
+            var title = PeripheralLayout.Label($"{deck.Name}{(selected ? "  ·  当前出战" : "")}\n{subtitle}", 23, Colors.White);
+            title.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+            row.AddChild(title);
+            var use = PeripheralLayout.Button($"Use_{deck.Id}", "使用", () =>
+            {
+                if (!DeckPresetStore.Use(deck.Id, _cards)) SystemNotice.Instance.Show("卡组设置保存失败");
+                RefreshDecks();
+            });
+            use.Disabled = selected || !valid;
+            row.AddChild(use);
+            var edit = PeripheralLayout.Button($"Edit_{deck.Id}", "编辑", () => Edit(deck));
+            edit.Disabled = starter;
+            row.AddChild(edit);
+            var copy = PeripheralLayout.Button($"Copy_{deck.Id}", "复制", () =>
+            {
+                var name = deck.Name.Length > 17 ? deck.Name[..17] : deck.Name;
+                Edit(new DeckPreset { Name = name + " 副本", CardIds = [..deck.CardIds] });
+            });
+            copy.Disabled = _create.Disabled;
+            row.AddChild(copy);
+            var delete = PeripheralLayout.Button($"Delete_{deck.Id}", "删除", () => ConfirmDelete(deck));
+            delete.Disabled = starter;
+            row.AddChild(delete);
+        }
+    }
+
+    private void ConfirmDelete(DeckPreset deck)
+    {
+        var confirm = new ConfirmationDialog
+        {
+            Title = "删除卡组", DialogText = $"确定删除「{deck.Name}」？",
+            OkButtonText = "删除", CancelButtonText = "取消",
+        };
+        AddChild(confirm);
+        confirm.Confirmed += () =>
+        {
+            if (!DeckPresetStore.Delete(deck.Id)) SystemNotice.Instance.Show("卡组删除失败");
+            RefreshDecks();
+            confirm.QueueFree();
+        };
+        confirm.Canceled += confirm.QueueFree;
+        confirm.PopupCentered();
+    }
 }

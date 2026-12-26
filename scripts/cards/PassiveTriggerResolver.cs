@@ -6,9 +6,12 @@ public sealed class PassiveTriggerResolver
     public IReadOnlyList<BattleState.PlacedPassive> Collect(BattleState state, string ownerId, string eventKey, PassiveEventContext? context = null)
     {
         var matches = state.MatchingPassives(ownerId, eventKey).OrderBy(placed => placed.SlotIndex).Where(placed => CanTrigger(placed, context, state)).ToList();
-        foreach (var match in matches.Where(match => match.Card.Definition.handler_key is not "ONGOING_SHIELD" and not "PREVENT_DISCARD" && !ExpansionPassiveEffects.PersistentHandlers.Contains(match.Card.Definition.handler_key))) state.RemovePassive(match.Card);
+        foreach (var match in matches.Where(match => !StaysInGate(match.Card))) state.RemovePassive(match.Card);
         return matches;
     }
+
+    public static bool StaysInGate(CardInstance card) => card.Definition.handler_key is "ONGOING_SHIELD" or "PREVENT_DISCARD"
+        || ExpansionPassiveEffects.PersistentHandlers.Contains(card.Definition.handler_key);
 
     public static bool CanTrigger(BattleState.PlacedPassive placed, PassiveEventContext? context, BattleState state)
     {
@@ -18,8 +21,12 @@ public sealed class PassiveTriggerResolver
             "SUMMON_DELAYED_RABBIT" => context.EventKey != "ENEMY_SLOT_EMPTY" || context.SubjectSlotIndex >= 0,
             "BLOOD_SACRIFICE" => context.SubjectUnit is { Alive: false } && state.Passives.Any(p => p.OwnerId == placed.OwnerId && p.Card != placed.Card),
             "FINAL_DEFENSE" => (placed.OwnerId == "player" ? state.PlayerUnits : state.EnemyUnits).Count(u => u.Alive) == 1,
-            "MUTUAL_DESTRUCTION" => context.AttackTarget != null && context.PendingDamage >= context.AttackTarget.Hp,
+            "MUTUAL_DESTRUCTION" => !context.SuppressRecursiveResponses && context.AttackTarget is { Alive: true } target && context.PendingDamage >= target.Hp,
             "SUBSTITUTION" => !state.RuntimeFlags.Contains($"substitution_used:{placed.OwnerId}"),
+            "MIRROR_ILLUSION" => !placed.Card.RuntimeStrings.ContainsKey("mirror_instance")
+                && context.SubjectCard != null && ExpansionPassiveEffects.MirrorSafeHandlers.Contains(context.SubjectCard.Definition.handler_key)
+                && state.Passives.Any(passive => passive.Card == context.SubjectCard),
+            "REVIVE_WITH_PENALTY" => context.SubjectUnit is { Alive: false },
             _ => true,
         };
     }

@@ -3,7 +3,8 @@ public partial class SettingsUi : Control
 {
     public override void _Ready()
     {
-        var column = PeripheralLayout.Build(this, "设置", "音频");
+        DisplaySettings.Load();
+        var column = PeripheralLayout.Build(this, "设置", "音频和显示");
         var panel = PeripheralLayout.Panel(column);
         var scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled }; panel.AddChild(scroll);
         var content = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; content.AddThemeConstantOverride("separation", 24); scroll.AddChild(content);
@@ -13,6 +14,27 @@ public partial class SettingsUi : Control
         AddVolume(content, "音乐音量", "MusicVolume", AudioManager.MusicBus);
         AddVolume(content, "音效音量", "SfxVolume", AudioManager.SfxBus);
         AddVolume(content, "语音音量", "VoiceVolume", AudioManager.VoiceBus);
+        content.AddChild(PeripheralLayout.Label("显示设置", 28, new Color(.93f, .91f, .93f)));
+        var displayRow = new HBoxContainer();
+        displayRow.AddThemeConstantOverride("separation", 24);
+        content.AddChild(displayRow);
+        var mode = new OptionButton { Name = "DisplayMode", CustomMinimumSize = new Vector2(190, 55) };
+        mode.AddItem("窗口");
+        mode.AddItem("全屏");
+        mode.Selected = DisplaySettings.Fullscreen ? 1 : 0;
+        displayRow.AddChild(mode);
+        var resolution = new OptionButton { Name = "Resolution", CustomMinimumSize = new Vector2(220, 55) };
+        foreach (var size in DisplaySettings.Resolutions) resolution.AddItem($"{size.X} × {size.Y}");
+        resolution.Selected = System.Array.IndexOf(DisplaySettings.Resolutions, DisplaySettings.Resolution);
+        resolution.Disabled = DisplaySettings.Fullscreen;
+        mode.ItemSelected += index => resolution.Disabled = index == 1;
+        displayRow.AddChild(resolution);
+        displayRow.AddChild(PeripheralLayout.Button("ApplyDisplayButton", "应用显示设置", () =>
+        {
+            if (!DisplaySettings.Set(mode.Selected == 1, DisplaySettings.Resolutions[resolution.Selected]))
+                SystemNotice.Instance.Show("显示已修改，但设置无法保存");
+        }));
+        content.AddChild(PeripheralLayout.Label("窗口会在显示器可用范围内等比缩放。", 18, new Color(.65f, .65f, .70f)));
     }
     private static void AddVolume(VBoxContainer content, string title, string nodeName, string busName)
     {

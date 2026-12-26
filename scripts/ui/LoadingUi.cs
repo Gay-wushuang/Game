@@ -10,8 +10,8 @@ public partial class LoadingUi : Control
     public override void _Ready()
     {
         _ring = GetNode<LoadingRing>("%Ring");
-        _pending = SceneRouter.Instance.PendingLoad;
-        if (string.IsNullOrEmpty(_pending)) { _loading = false; return; }
+        _pending = SceneRouter.Instance.ConsumePendingLoad();
+        if (string.IsNullOrEmpty(_pending)) return;
         if (ResourceLoader.HasCached(_pending))
         {
             _cached = true;
@@ -19,7 +19,11 @@ public partial class LoadingUi : Control
         }
         else
         {
-            ResourceLoader.LoadThreadedRequest(_pending);
+            if (ResourceLoader.LoadThreadedRequest(_pending) != Error.Ok)
+            {
+                CallDeferred(MethodName.Fail);
+                return;
+            }
         }
         _loading = true;
     }
@@ -31,6 +35,7 @@ public partial class LoadingUi : Control
         {
             _ring.SetProgress(1f);
             if (_loaded != null) Finish(_loaded);
+            else Fail();
             return;
         }
         var progress = new Godot.Collections.Array();
@@ -42,15 +47,24 @@ public partial class LoadingUi : Control
             _loaded = ResourceLoader.LoadThreadedGet(_pending) as PackedScene;
             _cached = true;
         }
+        else if (status is ResourceLoader.ThreadLoadStatus.Failed or ResourceLoader.ThreadLoadStatus.InvalidResource)
+            Fail();
     }
 
     private void Finish(PackedScene scene)
     {
         if (_finishing) return;
         _finishing = true;
-        if (scene == null) { SystemNotice.Instance.Show("场景加载失败"); return; }
         var tween = CreateTween();
         tween.TweenInterval(0.4);
         tween.TweenCallback(Callable.From(() => SceneRouter.Instance.DoTransition(scene)));
+    }
+
+    private void Fail()
+    {
+        _loading = false;
+        GameSaveManager.Instance.PendingLoadSlot = 0;
+        SystemNotice.Instance.Show("战斗场景加载失败，请返回后重试");
+        SceneRouter.Instance.Back();
     }
 }

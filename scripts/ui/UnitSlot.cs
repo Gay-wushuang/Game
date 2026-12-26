@@ -137,7 +137,7 @@ public partial class UnitSlot : Control
         _targetHighlight.Visible = !string.IsNullOrEmpty(_preview);
         _interactionArea.Disabled = !_interactionEnabled || (empty && Side == "enemy");
         _interactionArea.MouseFilter = _interactionEnabled ? MouseFilterEnum.Stop : MouseFilterEnum.Ignore;
-        _interactionArea.TooltipText = empty ? (Side == "ally" ? "选择英雄牌后点击这里部署" : "") : Unit!.Definition.description;
+        _interactionArea.TooltipText = empty ? (Side == "ally" ? "选择英雄牌后点击这里部署" : "") : Unit!.Definition?.description ?? Unit.Name;
 
         if (empty)
         {
@@ -170,7 +170,7 @@ public partial class UnitSlot : Control
 
     private static Texture2D? ResolvePortrait(UnitState unit)
     {
-        if (unit.Definition is not HeroDefinition hero) return unit.Definition.artwork;
+        if (unit.Definition is not HeroDefinition hero) return unit.Definition?.artwork;
         return unit.Alive
             ? hero.idle_artwork ?? hero.artwork
             : hero.defeated_artwork ?? hero.idle_artwork ?? hero.artwork;

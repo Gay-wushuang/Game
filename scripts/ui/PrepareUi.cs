@@ -1,47 +1,202 @@
 using Godot;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 
 public partial class PrepareUi : Control
 {
+    [Export] public bool CollectionOnly { get; set; }
+
     private readonly HashSet<string> _selected = [];
+    private HashSet<string> _owned = [];
     private Godot.Collections.Array<CardDefinition> _cards = [];
     private Godot.Collections.Array<HeroDefinition> _heroes = [];
     private PackedScene _cardScene = null!;
     private GridContainer _grid = null!;
     private ScrollContainer _scroll = null!;
+    private Label _deckCount = null!;
+    private Label _validation = null!;
+    private Label _detail = null!;
+    private Button _start = null!;
+    private LineEdit? _name;
+    private DeckPreset? _editing;
+    private DeckPreset? _chosen;
     private int _category = 1;
     private static readonly string[] CategoryNames = ["英雄卡", "主动锦囊", "被动锦囊"];
 
     public override void _Ready()
     {
-        _cards = CardCatalog.Load(); _heroes = GD.Load<TrainingContent>("res://data/training_content.tres").heroes; _cardScene = GD.Load<PackedScene>("res://scenes/components/card_tile.tscn"); _grid = GetNode<GridContainer>("%CardGrid"); _scroll = GetNode<ScrollContainer>("%CardScroll");
-        foreach (var id in GameSaveManager.SelectedDeckIds) _selected.Add(id);
-        GetNode<Button>("%BackButton").Pressed += () => SceneRouter.Instance.Back(); GetNode<Button>("%PrevButton").Pressed += () => ChangeCategory(-1); GetNode<Button>("%NextButton").Pressed += () => ChangeCategory(1); GetNode<Button>("%StartButton").Pressed += OnStartPressed;
+        _cards = CardCatalog.Load();
+        _owned = PlayerProgress.OwnedCards(_cards);
+        _heroes = GD.Load<TrainingContent>("res://data/training_content.tres").heroes;
+        _cardScene = GD.Load<PackedScene>("res://scenes/components/card_tile.tscn");
+        _grid = GetNode<GridContainer>("%CardGrid");
+        _scroll = GetNode<ScrollContainer>("%CardScroll");
+        _deckCount = GetNode<Label>("%DeckCount");
+        _validation = GetNode<Label>("%DeckValidation");
+        _start = GetNode<Button>("%StartButton");
+        if (!CollectionOnly)
+        {
+            _editing = DeckPresetStore.EditingPreset;
+            DeckPresetStore.EditingPreset = null;
+            SetSelectedDeck(_editing ?? DeckPresetStore.Active(_cards));
+        }
+        BuildLayout();
         RefreshCards();
     }
 
-    private void ChangeCategory(int delta) { _category = Mathf.PosMod(_category + delta, CategoryNames.Length); RefreshCards(); }
+    private void BuildLayout()
+    {
+        foreach (var child in GetChildren().OfType<Control>()) child.Hide();
+        var title = CollectionOnly ? "招募大厅" : _editing == null ? "战前准备" : "编辑卡组";
+        var subtitle = CollectionOnly ? "学院收藏" : _editing == null ? StoryRun.CurrentStage?.Name ?? "训练场" :
+            $"编入 {_heroes.Count} 名已收录英雄，另选 10 张主动锦囊和 5 张被动锦囊";
+        var layout = PeripheralLayout.Build(this, title, subtitle);
+        var body = new HBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+        body.AddThemeConstantOverride("separation", 22);
+        layout.AddChild(body);
+        var panel = PeripheralLayout.Panel(body);
+        panel.CustomMinimumSize = new Vector2(450, 0);
+        var sidebar = new VBoxContainer();
+        sidebar.AddThemeConstantOverride("separation", 14);
+        panel.AddChild(sidebar);
+        if (CollectionOnly)
+            sidebar.AddChild(PeripheralLayout.Label($"已收录 {_heroes.Count} 名英雄、{_owned.Count}/{_cards.Count} 张锦囊", 22, Colors.White));
+        else if (_editing == null)
+        {
+            sidebar.AddChild(PeripheralLayout.Label("出战卡组", 22, Colors.White));
+            var presets = DeckPresetStore.All(_cards).Where(preset => DeckPresetStore.IsPlayable(_cards, preset.CardIds)).ToList();
+            var picker = new OptionButton { Name = "DeckPresetPicker", CustomMinimumSize = new Vector2(0, 54) };
+            foreach (var preset in presets) picker.AddItem(preset.Name);
+            picker.Selected = presets.FindIndex(preset => preset.Id == _chosen?.Id);
+            picker.ItemSelected += index => { SetSelectedDeck(presets[(int)index]); RefreshCards(); };
+            sidebar.AddChild(picker);
+            if (StoryRun.CurrentStage is { } stage)
+            {
+                var foes = stage.Enemies.Select(GD.Load<MonsterDefinition>).GroupBy(enemy => enemy.display_name.ToString())
+                    .Select(group => $"{group.Key} ×{group.Count()}");
+                sidebar.AddChild(PeripheralLayout.Label("敌方 · " + string.Join("、", foes), 20, new Color(.91f, .72f, .74f)));
+                sidebar.AddChild(PeripheralLayout.Label(stage.Recommendation, 19, new Color(.76f, .79f, .84f)));
+            }
+        }
+        else
+        {
+            sidebar.AddChild(PeripheralLayout.Label("卡组名称", 22, Colors.White));
+            _name = new LineEdit { Name = "DeckName", Text = _editing.Name, PlaceholderText = "输入卡组名", MaxLength = 20, CustomMinimumSize = new Vector2(0, 54) };
+            _name.TextChanged += _ => UpdateCount();
+            sidebar.AddChild(_name);
+        }
+        if (!CollectionOnly)
+        {
+            sidebar.AddChild(PeripheralLayout.Label($"{_heroes.Count} 名英雄已编入", 19, new Color(.76f, .79f, .84f)));
+            _validation.Reparent(sidebar, false);
+            _validation.HorizontalAlignment = HorizontalAlignment.Left;
+            _validation.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+            _validation.Show();
+        }
+        _detail = PeripheralLayout.Label("选择卡牌查看效果。", 20, new Color(.85f, .86f, .91f));
+        sidebar.AddChild(_detail);
+
+        var browser = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        browser.AddThemeConstantOverride("separation", 14);
+        body.AddChild(browser);
+        var tabs = new HBoxContainer();
+        tabs.AddThemeConstantOverride("separation", 10);
+        browser.AddChild(tabs);
+        var categoryButtons = new Button[] { GetNode<Button>("%PrevButton"), new() { Name = "ActiveTab" }, GetNode<Button>("%NextButton") };
+        for (var i = 0; i < categoryButtons.Length; i++)
+        {
+            var category = i;
+            var button = categoryButtons[i];
+            if (button.GetParent() == null) tabs.AddChild(button);
+            else button.Reparent(tabs, false);
+            button.Text = CategoryNames[category];
+            button.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+            button.CustomMinimumSize = new Vector2(0, 48);
+            button.FocusMode = FocusModeEnum.All;
+            PeripheralLayout.StyleButton(button);
+            button.Pressed += () => { _category = category; RefreshCards(); };
+            button.Show();
+        }
+        _deckCount.Reparent(browser, false);
+        _deckCount.Show();
+        _scroll.Reparent(browser, false);
+        _scroll.SizeFlagsVertical = SizeFlags.ExpandFill;
+        _scroll.Show();
+        _grid.Columns = 5;
+        _grid.AddThemeConstantOverride("h_separation", 15);
+        _grid.AddThemeConstantOverride("v_separation", 16);
+
+        if (CollectionOnly) return;
+        _start.Reparent(layout, false);
+        _start.Text = _editing == null ? "开始战斗" : "保存卡组";
+        _start.CustomMinimumSize = new Vector2(260, 64);
+        _start.SizeFlagsHorizontal = SizeFlags.ShrinkEnd;
+        _start.FocusMode = FocusModeEnum.All;
+        PeripheralLayout.StyleButton(_start);
+        _start.Pressed += OnStartPressed;
+        _start.Show();
+    }
+
+    private void SetSelectedDeck(DeckPreset preset)
+    {
+        _chosen = preset;
+        _selected.Clear();
+        _selected.UnionWith(preset.CardIds);
+    }
+
     private void RefreshCards()
     {
-        foreach (var child in _grid.GetChildren()) child.QueueFree();
+        foreach (var child in _grid.GetChildren()) { _grid.RemoveChild(child); child.QueueFree(); }
         if (_category == 0)
         {
             foreach (var definition in _heroes)
             {
-                var hero = new HeroCardInstance(definition); var tile = new Button { ThemeTypeVariation = "DenseButton", CustomMinimumSize = new Vector2(255, 340), Text = $"{definition.character_number} · {definition.display_name}\n{definition.TypeName()}\n\nHP {hero.State.MaxHp}\nATK {hero.State.Attack}\n★{hero.State.Star}", TooltipText = definition.description, MouseDefaultCursorShape = CursorShape.PointingHand };
+                var hero = new HeroCardInstance(definition);
+                var tile = PeripheralLayout.Button($"Hero{definition.character_number}",
+                    $"{definition.display_name}\n{definition.TypeName()}\n\n生命 {hero.State.MaxHp}\n攻击 {hero.State.Attack}",
+                    () => _detail.Text = $"{definition.display_name} · {definition.TypeName()}\n\n{definition.description}\n{definition.passive_text}\n{definition.skill_1_text}\n{definition.skill_2_text}");
+                tile.CustomMinimumSize = CardTile.NativeSize;
                 _grid.AddChild(tile);
             }
         }
         else foreach (var definition in _cards.Where(card => card.card_kind == (_category == 1 ? CardDefinition.CardKind.Active : CardDefinition.CardKind.Passive)))
         {
-            var card = new CardInstance(definition); var tile = _cardScene.Instantiate<CardTile>(); _grid.AddChild(tile); tile.Setup(card); tile.Flat = false; tile.CustomMinimumSize = new Vector2(255, 340); tile.ToggleMode = true; tile.SetPressedNoSignal(_selected.Contains(definition.id.ToString())); ApplySelectionStyle(tile, tile.ButtonPressed); tile.CardChosen += _ => ToggleCard(definition, tile);
+            var card = new CardInstance(definition);
+            var tile = _cardScene.Instantiate<CardTile>();
+            _grid.AddChild(tile);
+            tile.Setup(card);
+            tile.TooltipText = definition.rules_text;
+            tile.ToggleMode = _editing != null;
+            var id = definition.id.ToString();
+            var owned = _owned.Contains(id);
+            tile.SetPressedNoSignal(_selected.Contains(id));
+            ApplySelectionStyle(tile, _selected.Contains(id));
+            if (!owned)
+            {
+                tile.Modulate = new Color(.64f, .66f, .73f);
+                tile.TooltipText = $"未招募 · {PlayerProgress.CardPrice(definition)} 点学院补给\n{definition.rules_text}";
+            }
+            tile.CardChosen += _ => { ShowDetail(definition); if (_editing != null) ToggleCard(definition, tile); };
+            tile.DetailRequested += _ => ShowDetail(definition);
         }
         _scroll.SetDeferred(ScrollContainer.PropertyName.ScrollVertical, 0); UpdateCount();
+    }
+    private void ShowDetail(CardDefinition definition)
+    {
+        var cost = definition.cost_mode == "VARIABLE_AP" ? "X" : definition.action_cost.ToString();
+        var locked = _owned.Contains(definition.id.ToString()) ? "" : $"\n未招募 · {PlayerProgress.CardPrice(definition)} 点学院补给";
+        _detail.Text = $"{definition.display_name} · {cost} AP{locked}\n\n{definition.rules_text}";
     }
     private void ToggleCard(CardDefinition definition, CardTile tile)
     {
         var id = definition.id.ToString();
+        if (!_owned.Contains(id))
+        {
+            tile.SetPressedNoSignal(false);
+            SystemNotice.Instance.Show("请先到招募大厅解锁这张锦囊。");
+            return;
+        }
         if (_selected.Contains(id)) _selected.Remove(id);
         else
         {
@@ -52,17 +207,53 @@ public partial class PrepareUi : Control
         }
         tile.SetPressedNoSignal(_selected.Contains(id)); ApplySelectionStyle(tile, tile.ButtonPressed); UpdateCount();
     }
-    private static void ApplySelectionStyle(CardTile tile, bool selected) { tile.Modulate = selected ? new Color(1.15f, 1.15f, .72f) : Colors.White; }
+    private static void ApplySelectionStyle(CardTile tile, bool selected)
+    {
+        tile.SetSelectedVisual(selected);
+        tile.SelfModulate = selected ? new Color(1.3f, 1.2f, .78f) : Colors.White;
+    }
     private int Count(CardDefinition.CardKind kind) => _cards.Count(card => card.card_kind == kind && _selected.Contains(card.id.ToString()));
     private void UpdateCount()
     {
-        var active = Count(CardDefinition.CardKind.Active); var passive = Count(CardDefinition.CardKind.Passive); GetNode<Label>("%DeckCount").Text = $"{CategoryNames[_category]}　　主动 {active}/10　被动 {passive}/5";
-        GetNode<Label>("%DeckValidation").Text = active == 10 && passive == 5 ? "牌组符合出战条件" : active < 10 ? $"主动锦囊还少 {10 - active} 张" : passive < 5 ? $"被动锦囊还少 {5 - passive} 张" : "牌组数量不符合要求";
+        if (CollectionOnly)
+        {
+            var count = _category == 0 ? _heroes.Count :
+                _cards.Count(card => card.card_kind == (_category == 1 ? CardDefinition.CardKind.Active : CardDefinition.CardKind.Passive));
+            _deckCount.Text = $"{CategoryNames[_category]}　　共 {count} 张";
+            return;
+        }
+        var active = Count(CardDefinition.CardKind.Active);
+        var passive = Count(CardDefinition.CardKind.Passive);
+        _deckCount.Text = $"{CategoryNames[_category]}　　主动 {active}/10　被动 {passive}/5";
+        var valid = IsPlayable();
+        var nameMissing = _editing != null && string.IsNullOrWhiteSpace(_name?.Text);
+        _validation.Text = !_selected.All(_owned.Contains) ? "卡组含尚未招募的锦囊" :
+            !valid ? $"还需 {10 - active} 张主动、{5 - passive} 张被动" :
+            nameMissing ? "请输入卡组名称" : "牌组符合出战条件";
+        _start.Disabled = !valid || nameMissing;
     }
     private void OnStartPressed()
     {
-        var active = Count(CardDefinition.CardKind.Active); var passive = Count(CardDefinition.CardKind.Passive);
-        if (active != 10 || passive != 5) { var messages = new List<string>(); if (active < 10) messages.Add($"主动少带 {10 - active} 张"); if (active > 10) messages.Add($"主动多带 {active - 10} 张"); if (passive < 5) messages.Add($"被动少带 {5 - passive} 张"); if (passive > 5) messages.Add($"被动多带 {passive - 5} 张"); SystemNotice.Instance.Show(string.Join("，", messages)); return; }
-        GameSaveManager.SelectedDeckIds.Clear(); GameSaveManager.SelectedDeckIds.AddRange(_cards.Where(card => _selected.Contains(card.id.ToString())).Select(card => card.id.ToString())); SceneRouter.Instance.LoadAndEnter(SceneRouter.Scenes.Battle);
+        if (!IsPlayable()) return;
+        var selected = _cards.Where(card => _selected.Contains(card.id.ToString())).Select(card => card.id.ToString()).ToList();
+        if (_editing != null)
+        {
+            _editing.CardIds = selected;
+            _editing.Name = _name!.Text;
+            if (!DeckPresetStore.Save(_editing, _cards))
+            {
+                SystemNotice.Instance.Show("卡组无法保存，请检查名称、数量或存档目录");
+                return;
+            }
+            SceneRouter.Instance.Back();
+            return;
+        }
+        if (_chosen != null && _chosen.Id != DeckPresetStore.Active(_cards).Id && !DeckPresetStore.Use(_chosen.Id, _cards))
+            SystemNotice.Instance.Show("本次对局将使用所选卡组，默认卡组设置未能保存");
+        GameSaveManager.SelectedDeckIds.Clear();
+        GameSaveManager.SelectedDeckIds.AddRange(selected);
+        SceneRouter.Instance.LoadAndEnter(SceneRouter.Scenes.Battle);
     }
+
+    private bool IsPlayable() => DeckPresetStore.IsValid(_cards, _selected) && _selected.All(_owned.Contains);
 }

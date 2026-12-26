@@ -6,6 +6,9 @@ public partial class CardTile : Button
     public event System.Action<CardInstance>? CardChosen;
     public event System.Action<CardInstance>? DetailRequested;
     public CardInstance Card { get; private set; } = null!;
+    public static string CostText(CardInstance card) =>
+        card.RuntimeCostOverride < 0 && card.Definition.cost_mode is "VARIABLE_AP" or "ALL_CURRENT" or "MAX_AP"
+            ? "X" : card.CurrentCost().ToString();
     public bool FaceDown => _faceDown;
     private bool _faceDown; private string _baseText = "";
     private bool _visualHovered, _visualSelected, _lastDisabled;
@@ -32,7 +35,7 @@ public partial class CardTile : Button
         {
             var kind = Card.Definition.card_kind == CardDefinition.CardKind.Passive ? "被动" : "主动";
             var cooldown = Card.CooldownRemaining > 0 ? $"\n冷却 {Card.CooldownRemaining}" : "";
-            _baseText = $"AP {Card.CurrentCost()}\n\n{Card.Definition.display_name}\n\n{kind}{cooldown}";
+            _baseText = $"AP {CostText(Card)}\n\n{Card.Definition.display_name}\n\n{kind}{cooldown}";
             Disabled = Card.CooldownRemaining > 0;
             TooltipText = Disabled ? $"冷却剩余 {Card.CooldownRemaining} 回合，暂时不能打出" : "左键选择并预览卡牌";
             if (LoadVisualScene(Card.Definition) is { } visualScene)
@@ -47,7 +50,7 @@ public partial class CardTile : Button
             else
             {
                 Text = "";
-                AddCardLabel($"AP {Card.CurrentCost()}", 16, 14, 160, 30, 20, new Color(.80f, .42f, .51f));
+                AddCardLabel($"AP {CostText(Card)}", 16, 14, 160, 30, 20, new Color(.80f, .42f, .51f));
                 AddCardLabel("◆", 16, 54, 160, 70, 38, new Color(.42f, .26f, .34f));
                 AddCardLabel(Card.Definition.display_name, 10, 145, 172, 38, 20, new Color(.9f, .91f, .94f));
                 AddCardLabel(kind + cooldown, 10, 188, 172, 42, 15, new Color(.62f, .69f, .75f));

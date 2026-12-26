@@ -8,6 +8,9 @@ public partial class SceneRouter : Node
     {
         public static readonly string MainMenu = "res://scenes/main_menu.tscn";
         public static readonly string ModeSelect = "res://scenes/mode_select.tscn";
+        public static readonly string Challenge = "res://scenes/challenge_ui.tscn";
+        public static readonly string Arena = "res://scenes/arena_ui.tscn";
+        public static readonly string Pvp = "res://scenes/pvp_lobby.tscn";
         public static readonly string LevelSelect = "res://scenes/level_select.tscn";
         public static readonly string Map = "res://scenes/map_ui.tscn";
         public static readonly string Prepare = "res://scenes/prepare_ui.tscn";
@@ -37,7 +40,7 @@ public partial class SceneRouter : Node
     public override void _Ready()
     {
         Instance = this;
-        CurrentScenePath = GetTree().CurrentScene.SceneFilePath;
+        CurrentScenePath = GetTree().CurrentScene?.SceneFilePath ?? Scenes.MainMenu;
         var layer = new CanvasLayer { Layer = 200 };
         AddChild(layer);
         _fade = new ColorRect
@@ -53,10 +56,13 @@ public partial class SceneRouter : Node
     {
         if (_fading) return;
         _fading = true;
+        _fade.MouseFilter = Control.MouseFilterEnum.Stop;
         var t1 = CreateTween();
         t1.TweenProperty(_fade, "color", new Color(0, 0, 0, 1), 0.3f);
         await ToSignal(t1, Tween.SignalName.Finished);
-        GetTree().ChangeSceneToPacked(scene);
+        var previous = CurrentScenePath;
+        var error = GetTree().ChangeSceneToPacked(scene);
+        if (error == Error.Ok) CurrentScenePath = scene.ResourcePath;
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         var t2 = CreateTween();
@@ -64,24 +70,51 @@ public partial class SceneRouter : Node
         t2.TweenProperty(_fade, "color", new Color(0, 0, 0, 0), 0.3f);
         await ToSignal(t2, Tween.SignalName.Finished);
         _fading = false;
+        _fade.MouseFilter = Control.MouseFilterEnum.Ignore;
+        if (error != Error.Ok)
+        {
+            CurrentScenePath = previous;
+            Back();
+            SystemNotice.Instance.Show("目标场景无法进入，请重新尝试");
+            return;
+        }
         TransitionCompleted?.Invoke();
     }
 
     public void GoTo(string scenePath)
     {
-        _history.Push(CurrentScenePath);
-        ChangeTo(scenePath);
+        if (_fading || scenePath == CurrentScenePath) return;
+        var current = CurrentScenePath;
+        if (ChangeTo(scenePath)) _history.Push(current);
     }
 
     public void Back()
     {
-        if (_history.Count > 0) ChangeTo(_history.Pop());
+        if (_fading) return;
+        if (_history.TryPeek(out var previous))
+        {
+            if (ChangeTo(previous)) _history.Pop();
+        }
+        else if (CurrentScenePath != Scenes.MainMenu) ChangeTo(Scenes.MainMenu);
     }
 
     public void EnterBattle(string scenePath)
     {
-        _history.Clear();
-        ChangeTo(scenePath);
+        ReturnTo(scenePath);
+    }
+
+    public void ReturnTo(string scenePath)
+    {
+        if (_fading || !ChangeTo(scenePath)) return;
+        if (scenePath == Scenes.MainMenu) { _history.Clear(); return; }
+        while (_history.TryPop(out var previous))
+            if (previous == scenePath) return;
+        _history.Push(Scenes.MainMenu);
+        if (scenePath == Scenes.Map)
+        {
+            _history.Push(Scenes.ModeSelect);
+            _history.Push(Scenes.LevelSelect);
+        }
     }
 
     public void LoadAndEnter(string scenePath)
@@ -90,9 +123,21 @@ public partial class SceneRouter : Node
         GoTo(Scenes.Loading);
     }
 
-    private void ChangeTo(string scenePath)
+    public string ConsumePendingLoad()
     {
+        var target = PendingLoad;
+        PendingLoad = "";
+        return target;
+    }
+
+    private bool ChangeTo(string scenePath)
+    {
+        if (GetTree().ChangeSceneToFile(scenePath) != Error.Ok)
+        {
+            SystemNotice.Instance.Show("页面无法打开");
+            return false;
+        }
         CurrentScenePath = scenePath;
-        GetTree().ChangeSceneToFile(scenePath);
+        return true;
     }
 }

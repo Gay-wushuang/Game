@@ -37,7 +37,7 @@ public partial class BattleRightSidebar : Control
 		var type = definition.card_kind == CardDefinition.CardKind.Passive ? "被动锦囊" : "主动锦囊";
 		var tags = definition.tags.Length == 0 ? "无" : string.Join("、", definition.tags);
 		ShowDetail(RightPanelMode.CardDetail, definition.display_name,
-			$"[b]费用[/b]　{card.CurrentCost()} AP\n[b]类型[/b]　{type}\n[b]目标[/b]　{TargetName(definition.target_kind)}\n\n[b]完整效果[/b]\n{definition.rules_text}\n\n[b]关键词[/b]　{tags}\n\n[color=8fa3b8]{definition.description}[/color]");
+			$"[b]费用[/b]　{CardTile.CostText(card)} AP\n[b]类型[/b]　{type}\n[b]目标[/b]　{TargetName(definition.target_kind)}\n\n[b]完整效果[/b]\n{definition.rules_text}\n\n[b]关键词[/b]　{tags}\n\n[color=8fa3b8]{definition.description}[/color]");
 	}
 
 	public void ShowUnit(UnitState unit, bool enemy)

@@ -16,12 +16,13 @@ public partial class TrainingArenaSmoke : Node
     private async Task Run()
     {
         BattleOutcomeTest.Run();
+        BattleSaveFileTest.Run();
 
 		var catalog = CardCatalog.Load(); var selectedIds = catalog.Where(card => card.card_kind == CardDefinition.CardKind.Active).Take(10).Concat(catalog.Where(card => card.card_kind == CardDefinition.CardKind.Passive).Take(5)).Select(card => card.id.ToString()).ToList();
 		GameSaveManager.SelectedDeckIds.Clear(); GameSaveManager.SelectedDeckIds.AddRange(selectedIds);
 		var prepare = GD.Load<PackedScene>("res://scenes/prepare_ui.tscn").Instantiate<PrepareUi>(); AddChild(prepare); await Frame(); await Frame();
-		Check(prepare.GetNode<Label>("%DeckCount").Text.Contains("主动锦囊") && prepare.GetNode<Label>("%DeckCount").Text.Contains("主动 10/10") && prepare.GetNode<Label>("%DeckCount").Text.Contains("被动 5/5"), "备战页没有显示类别及10主动/5被动计数"); Check(prepare.GetNode<GridContainer>("%CardGrid").GetChildCount() == CardCatalog.ExpectedActiveCount, "主动锦囊页没有一次加载全部真实卡牌"); Check(prepare.GetNode<ScrollContainer>("%CardScroll").VerticalScrollMode == ScrollContainer.ScrollMode.Auto, "卡牌分类内部没有启用滚轮纵向滚动"); prepare.GetNode<Button>("%PrevButton").EmitSignal(Button.SignalName.Pressed); await Frame(); await Frame(); Check(prepare.GetNode<Label>("%DeckCount").Text.Contains("英雄卡") && prepare.GetNode<GridContainer>("%CardGrid").GetChildCount() == 4, "上一页没有切换到4张英雄卡"); prepare.GetNode<Button>("%PrevButton").EmitSignal(Button.SignalName.Pressed); await Frame(); await Frame(); Check(prepare.GetNode<Label>("%DeckCount").Text.Contains("被动锦囊") && prepare.GetNode<GridContainer>("%CardGrid").GetChildCount() == CardCatalog.ExpectedPassiveCount, "分类循环没有加载全部被动锦囊"); prepare.QueueFree(); await Frame();
-		var levelSelect = GD.Load<PackedScene>("res://scenes/level_select.tscn").Instantiate<LevelSelect>(); AddChild(levelSelect); await Frame(); Check(levelSelect.GetNode<Button>("Save1Save").Text == "读取" && levelSelect.GetNode<ConfirmationDialog>("%DeleteConfirm") != null, "存档槽没有改为读取/删除及二次确认"); levelSelect.QueueFree(); await Frame();
+		Check(prepare.GetNode<Label>("%DeckCount").Text.Contains("主动锦囊") && prepare.GetNode<Label>("%DeckCount").Text.Contains("主动 10/10") && prepare.GetNode<Label>("%DeckCount").Text.Contains("被动 5/5"), "备战页没有显示类别及10主动/5被动计数"); Check(prepare.GetNode<GridContainer>("%CardGrid").GetChildCount() == CardCatalog.ExpectedActiveCount, "主动锦囊页没有一次加载全部真实卡牌"); Check(prepare.GetNode<ScrollContainer>("%CardScroll").VerticalScrollMode == ScrollContainer.ScrollMode.Auto, "卡牌分类内部没有启用滚轮纵向滚动"); prepare.GetNode<Button>("%PrevButton").EmitSignal(Button.SignalName.Pressed); await Frame(); await Frame(); Check(prepare.GetNode<Label>("%DeckCount").Text.Contains("英雄卡") && prepare.GetNode<GridContainer>("%CardGrid").GetChildCount() == 4, "没有切换到4张英雄卡"); prepare.GetNode<Button>("%NextButton").EmitSignal(Button.SignalName.Pressed); await Frame(); await Frame(); Check(prepare.GetNode<Label>("%DeckCount").Text.Contains("被动锦囊") && prepare.GetNode<GridContainer>("%CardGrid").GetChildCount() == CardCatalog.ExpectedPassiveCount, "没有加载全部被动锦囊"); prepare.QueueFree(); await Frame();
+		var levelSelect = GD.Load<PackedScene>("res://scenes/level_select.tscn").Instantiate<LevelSelect>(); AddChild(levelSelect); await Frame(); Check(levelSelect.GetNode<Button>("%Save1Save").Text == "读取" && levelSelect.GetNode<ConfirmationDialog>("%DeleteConfirm") != null, "存档槽没有改为读取/删除及二次确认"); levelSelect.QueueFree(); await Frame();
         
         var arena = GD.Load<PackedScene>("res://scenes/training_arena.tscn").Instantiate<TrainingArena>(); AddChild(arena); await Frame(); await Frame();
         Check(arena.content.heroes.Count == 4, "必须加载4张英雄资源"); Check(arena.content.heroes[1].character_number == 2, "刺客编号必须为2");
@@ -59,7 +60,70 @@ public partial class TrainingArenaSmoke : Node
         var playerCounter = new CardInstance(counterDef); deck.Hand.Add(playerCounter); arena.RefreshAll(); await Frame(); var passiveTile = arena.GetNode<HandFan>("%Hand").GetChildren().OfType<CardTile>().First(t => t.Card == playerCounter); passiveTile.EmitSignal(Button.SignalName.Pressed); await Frame(); var gate = arena.GetNode<PassiveGate>("%PassiveGate"); Check(gate.PlayerCardCount == 0 && deck.Hand.Contains(playerCounter), "被动锦囊第一次左键不应直接打出"); passiveTile.EmitSignal(Button.SignalName.Pressed); await Frame(); Check(gate.PlayerCardCount == 1 && gate.EnemyCardCount == 0 && !deck.Hand.Contains(playerCounter), "被动锦囊第二次左键未设置到独立战门");
         var liveBattle = (BattleState)GetPrivate(arena, "_battle")!; var enemyCounter = new CardInstance(arena.content.cards.First(c => c.card_kind == CardDefinition.CardKind.Passive && c != counterDef), "ai"); Check(liveBattle.SetPassive("ai", liveBattle.NextPassiveGateIndex("ai"), enemyCounter), "测试敌方伏牌登记失败"); arena.RefreshAll(); await Frame(); Check(gate.CardCount == 2 && gate.PlayerCardCount == 1 && gate.EnemyCardCount == 1, "战门没有同时统计敌我双方伏牌"); gate.EmitSignal(Control.SignalName.GuiInput, new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = true }); await Frame(); Check(gate.Expanded, "单击战门没有横向展开敌我双方伏牌"); var ownFace = gate.ExpandedPlayerCard; Check(ownFace != null && ownFace.Card == playerCounter && !ownFace.FaceDown && ownFace.GetChildren().OfType<Label>().Any(label => label.Visible && label.Text == playerCounter.Definition.display_name), "展开战门没有显示我方伏牌卡面，或错误显示了敌方卡面"); Check(!gate.FindChildren("*", "Label", true, false).OfType<Label>().Any(label => label.Visible && label.Text == enemyCounter.Definition.display_name), "展开战门泄露了敌方伏牌名称"); ownFace!.EmitSignal(Button.SignalName.Pressed); await Frame(); Check(arena.GetNode<BattleRightSidebar>("%ContentHost").Mode == BattleRightSidebar.RightPanelMode.CardDetail, "左键我方伏牌没有打开右侧卡牌简介");
         SetPrivate(arena, "_ap", 3); var steal = new CardInstance(stealDef); deck.Hand.Add(steal); arena.RefreshAll(); await Frame(); var tile = arena.GetNode<HandFan>("%Hand").GetChildren().OfType<CardTile>().First(t => t.Card == steal); tile.EmitSignal(Button.SignalName.Pressed); await Frame(); tile.EmitSignal(Button.SignalName.Pressed); await Delay(2.0); Check(deck.DiscardPile.Contains(steal), "拿来主义未进入弃牌堆");
+        var savedAlly = ally.Unit!;
+        var originalType = savedAlly.Type;
+        savedAlly.Cooldown = 3;
+        savedAlly.OriginalType = originalType;
+        savedAlly.Type = "无职业";
+        savedAlly.RuntimeInts[BattleState.RestoreStatsOnRound] = liveBattle.Turn + 1;
+        var suspended = arena.CaptureSave();
+        var rabbit = ownershipBattle.PendingSummons.Single().Unit;
+        suspended.EnemySlots[3] = new UnitSave
+        {
+            DefinitionId = rabbit.Id, Name = rabbit.Name, Type = rabbit.Type, Hp = rabbit.Hp, MaxHp = rabbit.MaxHp,
+            RuntimeInts = new(rabbit.RuntimeInts)
+        };
+        var manager = GameSaveManager.Instance;
+        manager.PendingSave = JsonSerializer.Deserialize<BattleSave>(JsonSerializer.Serialize(suspended));
+        manager.ResumePendingSave = true;
         arena.QueueFree(); await Frame();
+
+        var restored = GD.Load<PackedScene>("res://scenes/training_arena.tscn").Instantiate<TrainingArena>();
+        AddChild(restored); await Frame();
+        var restoredBattle = (BattleState)GetPrivate(restored, "_battle")!;
+        var restoredAlly = restored.GetNode<HBoxContainer>("%AllyRow").GetChild<UnitSlot>(0).Unit;
+        var restoredRabbit = restored.GetNode<HBoxContainer>("%EnemyRow").GetChild<UnitSlot>(3).Unit;
+        var bystander = restored.GetNode<HBoxContainer>("%EnemyRow").GetChild<UnitSlot>(1).Unit!;
+        var beforeExplosion = bystander.Hp;
+        Check(restored.GetNode<CheckButton>("%DummyMode").ButtonPressed && restoredAlly is { Cooldown: 3, Type: "无职业" },
+            "续战应恢复训练设置、单位冷却和临时状态");
+        Check(beforeExplosion > 0 && restoredRabbit is { Alive: true, CanAttack: false, CanRetaliate: false, CardTargetable: false, CountsForOutcome: false },
+            "续战应恢复活兔子和召唤物限制");
+        Check(restoredBattle.PlayerDeck.Hand.All(card => card.Zone == CardInstance.ZoneKind.Hand) &&
+            restoredBattle.Passives.All(passive => passive.Card.Zone == CardInstance.ZoneKind.Set),
+            "续战应恢复卡牌的手牌和战门区域");
+        restoredBattle.AdvanceTurn();
+        Check(restoredAlly!.Type == originalType && restoredAlly.OriginalType == null, "读档后临时职业应按原定时间恢复");
+        restoredBattle.AdvanceTurn();
+        Check(restoredRabbit!.Alive && bystander.Hp == beforeExplosion, "兔子应等待三个完整轮次");
+        restoredBattle.AdvanceTurn();
+        Check(!restoredRabbit.Alive && bystander.Hp == Math.Max(0, beforeExplosion - 25), "读档后兔子应按原定时间自爆");
+        restored.QueueFree(); await Frame();
+
+        StoryRun.RestoreBattle(2, 3);
+        var battleScene = GD.Load<PackedScene>("res://scenes/training_arena.tscn");
+        var story = battleScene.Instantiate<TrainingArena>();
+        AddChild(story); await Frame();
+        var storyBoss = story.GetNode<HBoxContainer>("%EnemyRow").GetChild<UnitSlot>(0).Unit!;
+        storyBoss.Hp -= 7;
+        var bossId = storyBoss.Id;
+        var bossHp = storyBoss.Hp;
+        var storyCheckpoint = story.CaptureSave();
+        Check(storyCheckpoint is { CampaignSlot: 2, StageId: 3 } && storyCheckpoint.EnemyHeroBagIds.Count == 0,
+            "故事对局应保存档案、关卡和固定敌方阵容");
+        story.QueueFree(); await Frame();
+        StoryRun.StartTraining();
+        manager.PendingSave = JsonSerializer.Deserialize<BattleSave>(JsonSerializer.Serialize(storyCheckpoint));
+        manager.ResumePendingSave = true;
+        var storyRestored = battleScene.Instantiate<TrainingArena>();
+        AddChild(storyRestored); await Frame();
+        var restoredBoss = storyRestored.GetNode<HBoxContainer>("%EnemyRow").GetChild<UnitSlot>(0).Unit;
+        Check(StoryRun.ActiveSlot == 2 && StoryRun.CurrentStage?.Id == 3 && restoredBoss is not null &&
+            restoredBoss.Id == bossId && restoredBoss.Hp == bossHp &&
+            storyRestored.GetNode<Label>("%Title").Text.Contains("迷雾主宰"),
+            "故事对局读档必须恢复关卡、Boss 资源和实时生命值");
+        storyRestored.QueueFree(); await Frame();
+        StoryRun.StartTraining();
     }
     private static object? GetPrivate(object target, string name) => target.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(target);
     private static void SetPrivate(object target, string name, object value) => target.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(target, value);

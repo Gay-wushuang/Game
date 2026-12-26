@@ -29,8 +29,17 @@ public static class ExpansionActiveEffects
                 if (source != null) { var gain = (int)MathF.Round(source.Attack * .2f); source.Attack += gain; source.RuntimeInts["charge_bonus"] = source.RuntimeInts.GetValueOrDefault("charge_bonus") + gain; source.RuntimeInts["charge_stacks"] = source.Star >= 3 ? 3 : 2; } break;
             case "GRAFT_BUFF": Graft(source, target, source?.Star >= 4 ? 2 : 1); break;
             case "BURN_BOOKS":
-                var selected = SelectedCards(c, c.OwnerDeck.DiscardPile, 3); var enemies = Opposing(c).Where(u => u.Alive).ToList();
-                for (var i = 0; i < selected.Count; i++) { c.OwnerDeck.Exile(selected[i]); if (enemies.Count > 0) Damage(c, enemies[SelectedEnemyIndex(c, i, enemies.Count)], source?.Star >= 3 ? 8 : 5); } break;
+                var selected = SelectedCards(c, c.OwnerDeck.DiscardPile, 3);
+                var opponents = Opposing(c).Where(unit => unit.Alive && unit.CardTargetable).ToArray();
+                for (var i = 0; i < selected.Count; i++)
+                {
+                    c.OwnerDeck.Exile(selected[i]);
+                    var victim = c.Selection?.EnemySlots.Count > i
+                        ? c.State.GetSlotUnit(c.OpponentDeck.OwnerId, c.Selection.EnemySlots[i])
+                        : opponents.FirstOrDefault(unit => unit.Alive);
+                    if (victim is { Alive: true, CardTargetable: true }) Damage(c, victim, source?.Star >= 3 ? 8 : 5);
+                }
+                break;
             case "CICADA_ESCAPE": if (source != null) { source.RuntimeInts["cicada_rounds"] = source.Star >= 5 ? -1 : 2; source.RuntimeInts["cicada_heal_pct"] = source.Star >= 4 ? 30 : 15; } break;
             case "FLAME_MARK":
                 foreach (var unit in source?.Star >= 3 ? Opposing(c).Where(u => u.Alive) : target == null ? [] : [target]) unit.RuntimeInts["flame_marks"] = Math.Min(5, unit.RuntimeInts.GetValueOrDefault("flame_marks") + 3); break;
@@ -57,7 +66,6 @@ public static class ExpansionActiveEffects
         var list = pool.ToList(); var ids = c.Selection?.SelectedCardIds ?? [];
         return ids.Count > 0 ? ids.Select(id => list.FirstOrDefault(x => x.InstanceId == id)).Where(x => x != null).Cast<CardInstance>().Take(max).ToList() : list.Take(max).ToList();
     }
-    private static int SelectedEnemyIndex(CardExecutionContext c, int index, int count) => c.Selection?.EnemySlots.Count > index ? Math.Clamp(c.Selection.EnemySlots[index], 0, count - 1) : index % count;
     private static void AddTemporaryCopy(CardExecutionContext c, CardInstance original)
     {
         var copy = new CardInstance(original.Definition, c.OwnerDeck.OwnerId) { RuntimeCostOverride = 0, IsTemporaryCopy = true, ExileAtTurnEnd = true, FaceUp = c.OwnerDeck.OwnerId == "player", Zone = CardInstance.ZoneKind.Hand };

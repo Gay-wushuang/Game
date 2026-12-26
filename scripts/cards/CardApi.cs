@@ -26,7 +26,7 @@ public sealed class CardApi(CardExecutionContext context)
         var target = Context.Target; if (target?.Alive != true) return 0;
         var before = new BattleEventData(BattleEvent.BeforeDamage) { Source = Context.Source, Target = target, Card = Context.Card, Amount = Math.Max(0, amount) };
         Context.State.Events.Publish(before); if (before.Cancelled) return 0;
-        var result = DamageResolution.Apply(new(Context.Source, target, Context.Card, amount), before.Amount);
+        var result = DamageResolution.Apply(new(Context.Source, target, Context.Card, amount), DamageResolution.ModifyNormalDamage(target, before.Amount));
         var applied = result.FinalHpDamage;
         before.FinalHpDamage = applied;
         Context.State.Events.Publish(new(BattleEvent.AfterDamage) { Source = Context.Source, Target = target, Card = Context.Card, Amount = applied, FinalHpDamage = applied });
@@ -101,10 +101,7 @@ public sealed class CardApi(CardExecutionContext context)
         if (target.OriginalType == null) target.OriginalType = target.Type;
         var classes = new[] { "先锋", "刺客", "斥候", "祭司" };
         target.Type = classes[Context.State.Random.Next(classes.Length)];
-        Context.State.Schedule(1, () =>
-        {
-            if (target.OriginalType != null) { target.Type = target.OriginalType; target.OriginalType = null; }
-        });
+        target.RuntimeInts[BattleState.RestoreStatsOnRound] = Context.State.Turn + 1;
     }
 
     public void TemporarilySwapOpposingStats()
@@ -120,14 +117,8 @@ public sealed class CardApi(CardExecutionContext context)
         var firstType = first.Type; var firstAttack = first.Attack;
         first.Type = second.Type; first.Attack = second.Attack;
         second.Type = firstType; second.Attack = firstAttack;
-        Context.State.Schedule(1, () =>
-        {
-            // 使用保存的最初值恢复，而不是闭包中捕获的"当前值"。
-            if (first.OriginalType != null) { first.Type = first.OriginalType; first.OriginalType = null; }
-            if (first.OriginalAttack != null) { first.Attack = first.OriginalAttack.Value; first.OriginalAttack = null; }
-            if (second.OriginalType != null) { second.Type = second.OriginalType; second.OriginalType = null; }
-            if (second.OriginalAttack != null) { second.Attack = second.OriginalAttack.Value; second.OriginalAttack = null; }
-        });
+        first.RuntimeInts[BattleState.RestoreStatsOnRound] = Context.State.Turn + 1;
+        second.RuntimeInts[BattleState.RestoreStatsOnRound] = Context.State.Turn + 1;
     }
 
     public int DamageRandomEnemy(int amount)
@@ -175,6 +166,7 @@ public sealed class CardApi(CardExecutionContext context)
         var ctx = Context.State.CurrentPassiveEvent; if (ctx == null || ctx.AttackTargetSlot < 0) return -1;
         var candidates = ctx.AliveAllySlots.Where(slot => slot != ctx.AttackTargetSlot).ToList();
         if (candidates.Count == 0) return -1;
+        if (candidates.Contains(ctx.RedirectSlot)) return ctx.RedirectSlot;
         ctx.RedirectSlot = candidates[Context.State.Random.Next(candidates.Count)];
         return ctx.RedirectSlot;
     }
@@ -189,9 +181,16 @@ public sealed class CardApi(CardExecutionContext context)
         var ctx = Context.State.CurrentPassiveEvent;
         var slotIndex = ctx?.SubjectSlotIndex ?? -1;
         if (slotIndex < 0) return;
-        Context.State.QueueSummon(ctx?.SubjectOwnerId ?? "ai", slotIndex, new UnitState { Name = "兔子", Type = "无职业", Hp = 30, MaxHp = 30, Attack = 0, Star = 0, CanAttack = false, CanRetaliate = false, CardTargetable = false, CountsForOutcome = false, TriggersHeroDeath = false });
         var card = Context.Card.Definition;
-        Context.State.Schedule(Param(card, "delay_rounds", 3), () => { foreach (var unit in OpposingUnits.Where(unit => unit.Alive && unit.CountsForOutcome)) unit.Hp = Math.Max(0, unit.Hp - Param(card, "damage", 25)); });
+        var ownerId = ctx?.SubjectOwnerId ?? "ai";
+        var rabbit = new UnitState
+        {
+            Name = "兔子", Type = "无职业", Hp = 30, MaxHp = 30, Attack = 0, Star = 0,
+            CanAttack = false, CanRetaliate = false, CardTargetable = false, CountsForOutcome = false, TriggersHeroDeath = false
+        };
+        rabbit.RuntimeInts[BattleState.RabbitExplodesOnRound] = Context.State.Turn + Math.Max(1, Param(card, "delay_rounds", 3)) + (ownerId == "player" ? 1 : 0);
+        rabbit.RuntimeInts[BattleState.RabbitExplosionDamage] = Param(card, "damage", 25);
+        Context.State.QueueSummon(ownerId, slotIndex, rabbit);
     }
     public void ReviveTargetReducedMaxHp()
     {
@@ -251,12 +250,26 @@ public sealed class CardApi(CardExecutionContext context)
                 }
                 break;
             case "SILENCE": if (Context.Target != null) Context.Target.CeasefireTurns = Param(card, "rounds", 2) + 1; break;
-            case "TRUE_DAMAGE": if (Context.Target != null) { var amount = (int)MathF.Round(Context.Target.MaxHp * ParamFloat(card, "max_hp_ratio", .4f)); Context.Target.Hp = Math.Max(0, Context.Target.Hp - amount); } break;
+            case "TRUE_DAMAGE": if (Context.Target is { Alive: true } victim) { var amount = (int)MathF.Round(victim.MaxHp * ParamFloat(card, "max_hp_ratio", .4f)); DamageResolution.Apply(new(Context.Source, victim, Context.Card, amount, "TRUE", BypassShield: true), amount); } break;
             case "ONGOING_SHIELD": foreach (var unit in FriendlyUnits.Where(unit => unit.Alive && unit.CountsForOutcome)) unit.ShieldPoints += (int)MathF.Round(unit.MaxHp * ParamFloat(card, "shield_ratio", .05f)); break;
             case "PREVENT_DISCARD": break;
             case "DRAW_ON_PLACE_AND_NEXT": Draw(Context.State.CurrentPassiveEvent?.EventKey == "NEXT_ALLY_TURN_STARTED" ? Param(card, "next_turn_draw", 1) : Param(card, "immediate_draw", 2)); break;
             case "REVIVE_WITH_PENALTY": if (Context.Target != null && !Context.Target.Alive) { Context.Target.Hp = Math.Max(1, (int)MathF.Round(Context.Target.MaxHp * ParamFloat(card, "hp_ratio", .4f))); Context.Target.Star = Math.Max(0, Context.Target.Star - Param(card, "star_reduction", 1)); Context.Target.DeathHandled = false; } break;
-            case "HARD_CHOICE": if (Context.OpponentDeck.Hand.Count > 0 && !Context.State.PreventsDiscard(Context.OpponentDeck.OwnerId)) DiscardOpponentHand(1); else { var target = OpposingUnits.Where(unit => unit.Alive).OrderBy(_ => Context.State.Random.Next()).FirstOrDefault(); if (target != null) target.Attack = Math.Max(0, target.Attack - (int)MathF.Round(target.Attack * ParamFloat(card, "attack_ratio", .1f))); } break;
+            case "HARD_CHOICE":
+                var otherHand = Context.OpponentDeck.Hand.Where(held => held != Context.State.CurrentPassiveEvent?.SubjectCard).ToList();
+                if (Context.State.CurrentPassiveEvent?.DiscardForHardChoice != false && otherHand.Count > 0 && !Context.State.PreventsDiscard(Context.OpponentDeck.OwnerId))
+                    Context.OpponentDeck.Discard(otherHand[Context.State.Random.Next(otherHand.Count)]);
+                else
+                {
+                    var affected = OpposingUnits.Where(unit => unit.Alive && unit.CountsForOutcome).OrderBy(_ => Context.State.Random.Next()).FirstOrDefault();
+                    if (affected != null)
+                    {
+                        var loss = Math.Max(0, (int)MathF.Round(affected.Attack * ParamFloat(card, "attack_ratio", .1f)));
+                        affected.Attack -= loss;
+                        affected.RuntimeInts["coercion_attack_loss"] = affected.RuntimeInts.GetValueOrDefault("coercion_attack_loss") + loss;
+                    }
+                }
+                break;
             case "INCREASE_NEXT_COST": foreach (var held in Context.OpponentDeck.Hand) held.RuntimeCostModifier += Param(card, "cost_increase", 1); break;
             case "GAMBLE_AP": SetRandomActionPointsV2(); break;
             case "EMERGENCY_DRAW": RefillHand(Param(card, "draw", 5)); break;

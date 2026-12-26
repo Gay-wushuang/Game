@@ -7,8 +7,9 @@ public sealed class BattleState
     public const int PassiveGateCapacity = 3;
     public const int DefaultActionPoints = 5;
     public sealed record PlacedPassive(string OwnerId, int SlotIndex, CardInstance Card);
-    private sealed record ScheduledAction(int DueTurn, Action Action);
-    private readonly List<ScheduledAction> _scheduled = [];
+    internal const string RestoreStatsOnRound = "restore_stats_on_round";
+    internal const string RabbitExplodesOnRound = "rabbit_explodes_on_round";
+    internal const string RabbitExplosionDamage = "rabbit_explosion_damage";
     public DeckState PlayerDeck { get; }
     public DeckState EnemyDeck { get; }
     public List<UnitState> PlayerUnits { get; } = [];
@@ -74,21 +75,26 @@ public sealed class BattleState
         
         if (!playerAlive && !enemyAlive)
         {
-            Outcome = BattleOutcome.Draw;
-            Events.Publish(new BattleEventData(BattleEvent.BattleEnded) { Amount = 0 });
+            EndBattle(BattleOutcome.Draw);
         }
         else if (!enemyAlive)
         {
-            Outcome = BattleOutcome.PlayerVictory;
-            Events.Publish(new BattleEventData(BattleEvent.BattleEnded) { Amount = 1 });
+            EndBattle(BattleOutcome.PlayerVictory);
         }
         else if (!playerAlive)
         {
-            Outcome = BattleOutcome.EnemyVictory;
-            Events.Publish(new BattleEventData(BattleEvent.BattleEnded) { Amount = -1 });
+            EndBattle(BattleOutcome.EnemyVictory);
         }
         
         return Outcome;
+    }
+
+    public void EndBattle(BattleOutcome outcome)
+    {
+        if (IsFinished || outcome == BattleOutcome.Playing) return;
+        Outcome = outcome;
+        var amount = outcome == BattleOutcome.PlayerVictory ? 1 : outcome == BattleOutcome.EnemyVictory ? -1 : 0;
+        Events.Publish(new BattleEventData(BattleEvent.BattleEnded) { Amount = amount });
     }
 
     /// <summary>
@@ -221,14 +227,36 @@ public sealed class BattleState
     public void RemovePassive(CardInstance card) => Passives.RemoveAll(placed => placed.Card == card);
     public bool PreventsDiscard(string ownerId) => Passives.Any(placed => placed.OwnerId == ownerId && placed.Card.Definition.handler_key == "PREVENT_DISCARD");
     public IEnumerable<PlacedPassive> MatchingPassives(string ownerId, string eventKey) => Passives.FindAll(placed => placed.OwnerId == ownerId && Array.Exists(placed.Card.Definition.trigger_keys, key => key == eventKey));
-    public void Schedule(int turns, Action action) => _scheduled.Add(new(Turn + Math.Max(1, turns), action));
     public void AdvanceTurn()
     {
         Turn++;
         ExileExpiredCopies(PlayerDeck); ExileExpiredCopies(EnemyDeck);
         ReturnTemporaryCards(PlayerDeck, EnemyDeck); ReturnTemporaryCards(EnemyDeck, PlayerDeck);
-        foreach (var scheduled in _scheduled.FindAll(item => item.DueTurn <= Turn)) scheduled.Action();
-        _scheduled.RemoveAll(item => item.DueTurn <= Turn);
+        ResolveRoundDeadlines(PlayerUnits);
+        ResolveRoundDeadlines(EnemyUnits);
+    }
+
+    private void ResolveRoundDeadlines(List<UnitState> side)
+    {
+        foreach (var unit in side)
+        {
+            if (unit.RuntimeInts.TryGetValue(RestoreStatsOnRound, out var restoreAt) && restoreAt <= Turn)
+            {
+                if (unit.OriginalType != null) unit.Type = unit.OriginalType;
+                if (unit.OriginalAttack.HasValue) unit.Attack = unit.OriginalAttack.Value;
+                unit.OriginalType = null;
+                unit.OriginalAttack = null;
+                unit.RuntimeInts.Remove(RestoreStatsOnRound);
+            }
+
+            if (!unit.RuntimeInts.TryGetValue(RabbitExplodesOnRound, out var explodeAt) || explodeAt > Turn) continue;
+            unit.RuntimeInts.Remove(RabbitExplodesOnRound);
+            unit.RuntimeInts.Remove(RabbitExplosionDamage, out var damage);
+            if (!unit.Alive) continue;
+            unit.Hp = 0;
+            foreach (var target in side.Where(target => target.Alive && target.CountsForOutcome))
+                DamageResolution.Apply(new(unit, target, null, damage, "RABBIT_EXPLOSION"), damage);
+        }
     }
     private static void ExileExpiredCopies(DeckState deck)
     {

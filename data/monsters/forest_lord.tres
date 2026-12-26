@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="MonsterDefinition" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/data/MonsterDefinition.cs" id="1"]
+[ext_resource type="Texture2D" path="res://assets/art/monsters/forest_lord_battle.png" id="2"]
+
+[resource]
+script = ExtResource("1")
+artwork = ExtResource("2")
+id = &"forest_lord"
+display_name = "迷雾主宰"
+description = "守在森林核心的魔物，藏在迷雾中伺机发起强攻。"
+unit_type = 1
+max_hp = 102
+attack = 13
+retaliation_ratio = 0.5
+behavior_id = &"battle"

@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="MonsterDefinition" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/data/MonsterDefinition.cs" id="1"]
+[ext_resource type="Texture2D" path="res://assets/art/monsters/archive_regent_battle.png" id="2"]
+
+[resource]
+script = ExtResource("1")
+artwork = ExtResource("2")
+id = &"archive_regent"
+display_name = "封存圣像"
+description = "受损时会启动最后的封存防御。"
+unit_type = 3
+max_hp = 95
+attack = 14
+retaliation_ratio = 0.45
+behavior_id = &"battle"

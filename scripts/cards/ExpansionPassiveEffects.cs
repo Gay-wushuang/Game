@@ -21,7 +21,9 @@ public static class ExpansionPassiveEffects
         switch (handler)
         {
             case "CHAIN_REACTION":
-                var candidate = c.State.Passives.Where(p => p.OwnerId == c.OwnerDeck.OwnerId && p.Card != c.Card && p.Card.Definition.handler_key != "MIRROR_ILLUSION").OrderBy(p => p.SlotIndex).FirstOrDefault();
+                var candidate = c.State.Passives.FirstOrDefault(p => p.OwnerId == c.OwnerDeck.OwnerId && p.Card != c.Card
+                    && p.Card.Definition.handler_key is not ("DELAYED_FUSE" or "MIRROR_ILLUSION" or "CHAIN_REACTION")
+                    && !p.Card.RuntimeFlags.Contains("chain_enhanced"));
                 if (candidate != null) candidate.Card.RuntimeFlags.Add("chain_enhanced"); break;
             case "DELAYED_FUSE":
                 var left = c.Card.RuntimeInts.GetValueOrDefault("latent", 2) - 1; c.Card.RuntimeInts["latent"] = left;
@@ -42,7 +44,7 @@ public static class ExpansionPassiveEffects
                 if (count >= 3) c.State.RemovePassive(c.Card); break;
             case "SOUL_CONTRACT":
                 var attacker = evt?.SourceUnit; if (attacker == null) { c.Cancelled = true; break; }
-                var life = (int)Math.Ceiling(attacker.Attack * .5); if (attacker.Hp > life) DamageResolution.Apply(new(attacker, attacker, c.Card, life, "LIFE_COST", true, true), life); else c.Cancelled = true; break;
+                var life = (int)Math.Ceiling(attacker.Attack * .5); if (attacker.Hp > life && evt?.PayContractWithLife != false) DamageResolution.Apply(new(attacker, attacker, c.Card, life, "LIFE_COST", true, true), life); else c.Cancelled = true; break;
             case "MUTUAL_DESTRUCTION":
                 if (evt?.AttackTarget != null && evt.PendingDamage >= evt.AttackTarget.Hp) { var reflected = Math.Min(evt.AttackTarget.Hp, evt.PendingDamage); c.Cancelled = true; if (evt.SourceUnit != null) Damage(c, evt.SourceUnit, reflected, "COUNTER"); else { var victim = Opposing(c).Where(u => u.Alive).OrderBy(_ => c.State.Random.Next()).FirstOrDefault(); if (victim != null) Damage(c, victim, reflected, "COUNTER"); } } break;
             case "SUBSTITUTION":
@@ -52,7 +54,7 @@ public static class ExpansionPassiveEffects
             case "OPPORTUNISTIC_THEFT":
                 c.OpponentDeck.PrepareDrawPile(); var original = c.OpponentDeck.PeekPreparedTop(); if (original != null) AddTemporaryCopy(c, original); break;
             case "FINAL_DEFENSE":
-                var last = Friendly(c).Where(u => u.Alive).SingleOrDefault(); if (last != null) { last.Hp = last.MaxHp; var gain = (int)MathF.Round(last.Attack * .5f); last.Attack += gain; last.RuntimeInts["final_defense_bonus"] = gain; last.RuntimeInts["final_defense_turns"] = 2; last.RuntimeFlags.Add("retaliation_immune"); } break;
+                var living = Friendly(c).Where(u => u.Alive && u.CountsForOutcome).Take(2).ToArray(); var last = living.Length == 1 ? living[0] : null; if (last != null) { last.Hp = last.MaxHp; var gain = (int)MathF.Round(last.Attack * .5f); last.Attack += gain; last.RuntimeInts["final_defense_bonus"] = gain; last.RuntimeInts["final_defense_turns"] = 2; last.RuntimeFlags.Add("retaliation_immune"); } break;
             case "ENERGY_SIPHON": if (c.OwnerDeck.OwnerId == "player") { c.State.EnemyActionPoints = Math.Max(0, c.State.EnemyActionPoints - 1); c.State.PlayerNextTurnBonus++; } else { c.State.PlayerActionPoints = Math.Max(0, c.State.PlayerActionPoints - 1); c.State.EnemyNextTurnBonus++; } break;
             case "DRAGNET": if (c.OpponentDeck.Hand.Count > 0) { c.Cancelled = true; c.OpponentDeck.Discard(c.OpponentDeck.Hand[c.State.Random.Next(c.OpponentDeck.Hand.Count)]); } break;
         }

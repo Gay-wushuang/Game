@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="MonsterDefinition" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/data/MonsterDefinition.cs" id="1"]
+[ext_resource type="Texture2D" path="res://assets/art/monsters/orbit_warden_battle.png" id="2"]
+
+[resource]
+script = ExtResource("1")
+artwork = ExtResource("2")
+id = &"orbit_warden"
+display_name = "镜轨护卫"
+description = "替校准仪接收指令的轨道护卫。"
+unit_type = 0
+max_hp = 55
+attack = 11
+retaliation_ratio = 0.4
+behavior_id = &"battle"

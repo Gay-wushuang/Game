@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="MonsterDefinition" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/data/MonsterDefinition.cs" id="1"]
+[ext_resource type="Texture2D" path="res://assets/art/monsters/orbit_wing_battle.png" id="2"]
+
+[resource]
+script = ExtResource("1")
+artwork = ExtResource("2")
+id = &"orbit_wing"
+display_name = "巡星机"
+description = "在轨道间穿梭的小型拦截者。"
+unit_type = 2
+max_hp = 30
+attack = 12
+retaliation_ratio = 0.35
+behavior_id = &"battle"

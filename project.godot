@@ -47,6 +47,10 @@ enabled=PackedStringArray("res://addons/godot_mcp/plugin.cfg")
 
 theme/custom="res://assets/themes/global_theme.tres"
 
+[lua_gdextension]
+
+lua_script_language/script_import_map={}
+
 [physics]
 
 3d/physics_engine="Jolt Physics"

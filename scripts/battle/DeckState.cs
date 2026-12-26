@@ -25,10 +25,11 @@ public sealed class DeckState
         PrepareDrawPile(amount);
         List<CardInstance> result = [];
         for (var i = 0; i < amount; i++) {
+            if (Hand.Count >= HandLimit) break;
+            PrepareDrawPile();
             if (DrawPile.Count == 0) break;
             var card = DrawPile[^1]; DrawPile.RemoveAt(DrawPile.Count - 1); card.Zone = CardInstance.ZoneKind.Hand;
             card.FaceUp = OwnerId == "player";
-            if (Hand.Count >= HandLimit) { card.Zone = CardInstance.ZoneKind.Discard; DiscardPile.Add(card); continue; }
             Hand.Add(card); result.Add(card);
         }
         return result;

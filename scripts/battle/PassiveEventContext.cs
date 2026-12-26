@@ -9,6 +9,8 @@ public sealed class PassiveEventContext
     public int AttackTargetSlot { get; init; } = -1;
     public int[] AliveAllySlots { get; init; } = [];
     public int RedirectSlot { get; set; } = -1;
+    public bool? PayContractWithLife { get; set; }
+    public bool? DiscardForHardChoice { get; set; }
     public UnitState? SourceUnit { get; init; }
     public int PendingDamage { get; set; }
     public int FinalHpDamage { get; set; }

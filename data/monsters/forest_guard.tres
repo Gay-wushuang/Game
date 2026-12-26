@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="MonsterDefinition" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/data/MonsterDefinition.cs" id="1"]
+[ext_resource type="Texture2D" path="res://assets/art/monsters/forest_guard_battle.png" id="2"]
+
+[resource]
+script = ExtResource("1")
+artwork = ExtResource("2")
+id = &"forest_guard"
+display_name = "荆棘守卫"
+description = "盘踞在枯木边的树魔，厚重的树皮抵挡着来敌。"
+unit_type = 0
+max_hp = 49
+attack = 9
+retaliation_ratio = 0.5
+behavior_id = &"battle"

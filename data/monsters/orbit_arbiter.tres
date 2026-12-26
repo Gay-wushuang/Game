@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="MonsterDefinition" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/data/MonsterDefinition.cs" id="1"]
+[ext_resource type="Texture2D" path="res://assets/art/monsters/orbit_arbiter_battle.png" id="2"]
+
+[resource]
+script = ExtResource("1")
+artwork = ExtResource("2")
+id = &"orbit_arbiter"
+display_name = "校准司仪"
+description = "星图的校准者，仍执着地执行最后一段错误程序。"
+unit_type = 1
+max_hp = 109
+attack = 16
+retaliation_ratio = 0.4
+behavior_id = &"battle"

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 public sealed record DamageRequest(
     UnitState? Source,
@@ -15,14 +16,34 @@ public sealed record DamageResult(int Requested, int AfterModifiers, int Absorbe
 /// <summary>唯一的伤害数值提交入口；事件响应由调用者在提交前后编排。</summary>
 public static class DamageResolution
 {
+    public static int ModifyNormalDamage(UnitState target, int amount)
+    {
+        var modifier = target.DamageTakenMultiplier;
+        if (target.Id == "hero_role_1")
+        {
+            var health = (float)target.Hp / Math.Max(1, target.MaxHp);
+            var armor = health <= .4f ? .1f : health <= .6f ? .25f : health <= .8f ? .5f : 1f;
+            if (target.RuntimeFlags.Contains("arena_training_armor")) armor = Math.Max(.58f, armor);
+            modifier *= armor;
+        }
+        return Math.Max(0, (int)MathF.Round(amount * modifier));
+    }
+
     public static DamageResult Apply(DamageRequest request, int modifiedAmount, bool cancelled = false)
     {
         var requested = Math.Max(0, request.Amount);
         if (cancelled || requested == 0) return new(requested, 0, 0, 0, cancelled);
         var incoming = Math.Max(0, modifiedAmount);
         var absorbed = request.BypassShield ? 0 : Math.Min(request.Target.ShieldPoints, incoming);
-        if (!request.BypassShield) request.Target.ShieldPoints -= absorbed;
         incoming -= absorbed;
+        if (!request.IsLifeCost && request.Target.Alive && incoming >= request.Target.Hp && request.Target.RuntimeInts.Remove("cicada_rounds"))
+        {
+            var percent = request.Target.RuntimeInts.GetValueOrDefault("cicada_heal_pct", 15);
+            request.Target.RuntimeInts.Remove("cicada_heal_pct");
+            request.Target.Hp = Math.Min(request.Target.MaxHp, request.Target.Hp + (int)MathF.Round(request.Target.MaxHp * percent / 100f));
+            return new(requested, 0, 0, 0, true);
+        }
+        request.Target.ShieldPoints -= absorbed;
         var hpLimit = request.IsLifeCost ? Math.Max(0, request.Target.Hp - 1) : request.Target.Hp;
         var applied = Math.Min(hpLimit, incoming);
         request.Target.Hp -= applied;

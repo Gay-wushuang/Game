@@ -99,6 +99,9 @@ public partial class BattleUiSmoke : Node
         var turnControl = arena.GetNode<TurnControl>("%TurnControl");
         Check(turnControl.Current == BattleState.DefaultActionPoints && turnControl.Maximum == BattleState.DefaultActionPoints && !turnControl.Suggested, "TurnControl没有显示默认5点AP或错误进入提示态");
         Check(turnControl.Size == new Vector2(168, 168) && turnControl.LitSegments == 16, "TurnControl尺寸或满AP亮格不正确");
+        var baseTexture = turnControl.GetNode<TextureRect>("BaseTexture");
+        var lightLayer = turnControl.GetNode<TextureRect>("ApLightLayer");
+        Check(baseTexture.Visible && lightLayer.Visible && baseTexture.GetRect() == lightLayer.GetRect(), "正式 AP 环底图与遮罩必须同时显示并对齐");
         turnControl.SetActionPoints(3, 5, false); Check(turnControl.LitSegments == 10 && arena.GetNode<Label>("%ActionPoints").Text == "AP 3/5", "3/5应显示10格及动态文本");
         turnControl.SetActionPoints(5, 7, false); Check(turnControl.LitSegments == 11 && arena.GetNode<Label>("%ActionPoints").Text == "AP 5/7", "5/7应显示11格及动态上限");
         turnControl.SetActionPoints(0, 5, true); await Frame();

@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="MonsterDefinition" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/data/MonsterDefinition.cs" id="1"]
+[ext_resource type="Texture2D" path="res://assets/art/monsters/archive_scribe_battle.png" id="2"]
+
+[resource]
+script = ExtResource("1")
+artwork = ExtResource("2")
+id = &"archive_scribe"
+display_name = "巡游书记"
+description = "快速移动的抄写使魔，擅长趁对手出牌时发起袭击。"
+unit_type = 1
+max_hp = 32
+attack = 11
+retaliation_ratio = 0.3
+behavior_id = &"battle"

@@ -20,6 +20,7 @@ public partial class BattleBgm : Node
     private bool _layerActive;
     private bool _climaxActive;
     private bool _settled;
+    private int _playbackGeneration;
 
     public override void _Ready()
     {
@@ -33,9 +34,12 @@ public partial class BattleBgm : Node
     // 开局：延迟 2 秒后开始，主轨做 10 秒渐起（音量 0→满）
     public void Start()
     {
+        var generation = ++_playbackGeneration;
+        _settled = _layerActive = _climaxActive = false;
+        _main.Stop(); _layer.Stop(); _climax.Stop();
         GetTree().CreateTimer(2.0).Timeout += () =>
         {
-            if (!IsInstanceValid(this) || !IsInsideTree()) return; // 延迟期间已退出战斗则不播
+            if (!IsInstanceValid(this) || !IsInsideTree() || _settled || _climaxActive || generation != _playbackGeneration) return;
             _main.Stream = GD.Load<AudioStream>(Intro1);
             _main.VolumeDb = -80f;
             var tween = CreateTween();
@@ -74,11 +78,14 @@ public partial class BattleBgm : Node
     public async void FadeOutAnd(Action then)
     {
         _settled = true;
+        var generation = ++_playbackGeneration;
+        if (!_main.Playing && !_layer.Playing && !_climax.Playing) { then(); return; }
         var tween = CreateTween().SetParallel();
         if (_main.Playing) tween.TweenProperty(_main, "volume_db", -80f, 4.0);
         if (_layer.Playing) tween.TweenProperty(_layer, "volume_db", -80f, 4.0);
         if (_climax.Playing) tween.TweenProperty(_climax, "volume_db", -80f, 4.0);
         await ToSignal(tween, Tween.SignalName.Finished);
+        if (generation != _playbackGeneration) return;
         _main.Stop(); _layer.Stop(); _climax.Stop();
         then?.Invoke();
     }

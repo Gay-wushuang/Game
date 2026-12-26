@@ -10,6 +10,7 @@ public partial class CardVisual : Control
     private Texture2D? _starTexture;
     private string _previewCardName = "卡牌名称";
     private int _previewActionPointCost = 2;
+    private string? _boundCostText;
     private int _previewStars;
     private CardStateOverlay? _stateOverlay;
     private bool _stateHovered, _stateSelected, _stateDisabled;
@@ -48,7 +49,7 @@ public partial class CardVisual : Control
     public int preview_action_point_cost
     {
         get => _previewActionPointCost;
-        set { _previewActionPointCost = value; Refresh(); }
+        set => SetActionPointCost(value);
     }
 
     [Export(PropertyHint.Range, "0,6,1")]
@@ -69,15 +70,16 @@ public partial class CardVisual : Control
 
     public void Bind(CardInstance card)
     {
-        SetCardName(card.Definition.display_name);
-        SetActionPointCost(card.CurrentCost());
-        SetStars(card.Definition.rarity);
+        _previewCardName = card.Definition.display_name;
+        _boundCostText = CardTile.CostText(card);
+        _previewStars = Mathf.Clamp(card.Definition.rarity, 0, 6);
+        Refresh();
     }
 
     public void SetIllustration(Texture2D? texture) { _illustrationTexture = texture; Refresh(); }
     public void SetFrame(Texture2D? texture) { _frameTexture = texture; Refresh(); }
     public void SetCardName(string name) { _previewCardName = name; Refresh(); }
-    public void SetActionPointCost(int value) { _previewActionPointCost = value; Refresh(); }
+    public void SetActionPointCost(int value) { _previewActionPointCost = value; _boundCostText = null; Refresh(); }
     public void SetStars(int stars) { _previewStars = Mathf.Clamp(stars, 0, 6); Refresh(); }
 
     public void SetVisualState(bool hovered, bool selected, bool disabled)
@@ -101,7 +103,7 @@ public partial class CardVisual : Control
 
         GetNode<TextureRect>("Illustration").Texture = _illustrationTexture;
         GetNode<TextureRect>("Frame").Texture = _frameTexture;
-        GetNode<Label>("APValue").Text = _previewActionPointCost.ToString();
+        GetNode<Label>("APValue").Text = _boundCostText ?? _previewActionPointCost.ToString();
         GetNode<Label>("CardName").Text = _previewCardName;
 
         var stars = GetNode<Control>("Stars");

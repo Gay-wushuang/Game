@@ -41,6 +41,10 @@ public partial class BattleUiWindowSmoke : Node
                 if (DisplayServer.WindowGetSize() != next) throw new InvalidOperationException($"运行中缩放失败：请求 {next}，实际 {DisplayServer.WindowGetSize()}");
                 if (!arena.GetViewportRect().Size.IsEqualApprox(new Vector2(1920, 1080))) throw new InvalidOperationException("运行中缩放后逻辑画布异常");
             }
+            // 窗口测试会触发真实音效。先释放战场和播放器，再等待音频线程清理。
+            arena.QueueFree();
+            AudioManager.Instance.QueueFree();
+            await ToSignal(GetTree().CreateTimer(0.1, ignoreTimeScale: true), SceneTreeTimer.SignalName.Timeout);
             GD.Print($"BATTLE_UI_WINDOW_SMOKE_OK {requested.X}x{requested.Y}");
             GetTree().Quit(0);
         }
