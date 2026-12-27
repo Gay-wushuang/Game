@@ -5,6 +5,7 @@ public sealed class CardResolver : IDisposable
 {
     private readonly BuiltinCardResolver _builtin = new();
     private readonly LuaCardRuntime _lua = new();
+    private bool _executingLua;
     public bool LuaAvailable => _lua.Available;
     public bool ValidateLua(string path, out string error) => _lua.ValidateScript(path, out error);
     public bool ValidateSandboxIsolation(out string error) => _lua.ValidateSandboxIsolation(out error);
@@ -25,9 +26,11 @@ public sealed class CardResolver : IDisposable
 
     public bool Resolve(CardExecutionContext context, out string error)
     {
+        if (context.Card.Definition.card_kind == CardDefinition.CardKind.Active &&
+            !CardApi.ValidateActive(context, out error)) return false;
         error = "";
         var result = context.Card.Definition.logic_mode switch {
-            "LUA" => _lua.Resolve(context, out error),
+            "LUA" => ResolveLua(context, out error),
             "BUILTIN" => ResolveBuiltin(context, out error),
             _ => Fail($"未知逻辑模式：{context.Card.Definition.logic_mode}", out error),
         };
@@ -47,6 +50,20 @@ public sealed class CardResolver : IDisposable
         
         return result;
     }
+
+    private bool ResolveLua(CardExecutionContext context, out string error)
+    {
+        // 每次执行会把当前牌的 API 绑定到 Lua 全局表。同步抽牌、伤害响应不能覆盖外层牌的绑定。
+        if (_executingLua)
+        {
+            using var response = new LuaCardRuntime();
+            return response.Resolve(context, out error);
+        }
+        _executingLua = true;
+        try { return _lua.Resolve(context, out error); }
+        finally { _executingLua = false; }
+    }
+
     private bool ResolveBuiltin(CardExecutionContext context, out string error)
     {
         if (_builtin.Resolve(context)) { error = ""; return true; }

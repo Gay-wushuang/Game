@@ -20,6 +20,8 @@ public partial class TrainingArena : Control
 	private string _leaderId = "", _freeCardId = ""; private int _leaderTurns; private bool _cancelNextEnemyEffect, _playerDeployedThisTurn, _aiDeployedThisTurn;
 	private readonly List<(string Kind, object Target, UnitSlot? Slot)> _testTargets = [];
 	private BattleBgm _bgm = null!;
+	private BattleDecoration _stage = null!;
+	private bool _draggingHero;
 	private bool _debugBgmEnabled;
 	private bool _resolvingAction;
 	private bool BattleInputLocked => _resolvingAction || _battle.IsFinished;
@@ -35,6 +37,7 @@ public partial class TrainingArena : Control
 	private bool _roundLimitReached;
 	private bool _forfeited;
 	private int _apMaximum = BattleState.DefaultActionPoints;
+	private int _playerApPeak = BattleState.DefaultActionPoints, _aiApPeak = BattleState.DefaultActionPoints;
 	private string _runId = "";
 	private IReadOnlyDictionary<string, string> _research = new Dictionary<string, string>();
 	private ulong _battleStartedAt;
@@ -49,6 +52,9 @@ public partial class TrainingArena : Control
 		ValidateCardScripts();
 		_slotScene = GD.Load<PackedScene>("res://scenes/components/unit_slot.tscn"); _cardScene = GD.Load<PackedScene>("res://scenes/components/card_tile.tscn");
 		_status = GetNode<Label>("%Status"); _hand = GetNode<HandFan>("%Hand"); _rightSidebar = GetNode<BattleRightSidebar>("%ContentHost"); _turnControl = GetNode<TurnControl>("%TurnControl"); _passiveGate = GetNode<PassiveGate>("%PassiveGate"); _passiveGate.DetailRequested += ShowCardDetail;
+		_rightSidebar.EffectiveCost = EffectiveCost;
+		var fxLayer = N<Control>("Battlefield").GetNode<Control>("BattleFxLayer");
+		_cardNotices = fxLayer.GetNodeOrNull<BattleFeedback>("BattleFeedback") ?? BattleFeedback.Attach(fxLayer);
 		_battle.Events.Subscribe(BattleEvent.BattleEnded, HandleBattleEnd); BuildCardChoiceDialog();
 		var pendingSave = GameSaveManager.Instance.ConsumePendingLoad();
 		if (pendingSave != null)
@@ -61,47 +67,26 @@ public partial class TrainingArena : Control
 		ApplyBattleVisuals(); ConnectControls(); CreateSlots(); ResetTraining(); _bgm = new BattleBgm(); AddChild(_bgm);
 		if (pendingSave != null) RestoreSave(pendingSave);
 		if (_scenario != null || !StoryRun.IsTraining) ConfigureScenarioControls();
+		_stage.Open();
 		if (DisplayServer.GetName() != "headless") { AudioManager.Instance?.StopMusic(); AudioManager.Instance?.PlaySfx(GameSfx.Horn); _bgm.Start(); PlayShuffleAfterTransition(); }
 	}
 	private void ApplyBattleVisuals()
 	{
 		TextureFilter = TextureFilterEnum.Nearest;
 		var background = AcademyArt.Background(AcademyArt.Encounter());
-		background.SelfModulate = new Color(.73f, .77f, .86f);
-		GetNode<Control>("BackgroundLayer").AddChild(background);
-		foreach (var path in new[] { "Margin/Root/MainRow/CenterColumn/Battlefield", "Margin/Root/MainRow/CenterColumn/HandArea", "Margin/Root/MainRow/RightSidebar", "Margin/Root/MainRow/LeftSidebar/LeftMargin/LeftContent/FactionPanel" })
-		{
-			var frame = AcademyArt.Box("panel_outer", 0);
-			frame.ModulateColor = new Color(1, 1, 1, path.EndsWith("Battlefield", StringComparison.Ordinal) ? .36f : .91f);
-			GetNode<PanelContainer>(path).AddThemeStyleboxOverride("panel", frame);
-		}
-		var fieldMargin = GetNode<MarginContainer>("Margin/Root/MainRow/CenterColumn/Battlefield/BattleMargin");
-		var decoration = new BattleDecoration { ShowBehindParent = true };
-		fieldMargin.AddChild(decoration);
-		var commander = GetNode<PanelContainer>("Margin/Root/MainRow/RightSidebar/RightMargin/RightContent/ContentHost/CommanderOverview");
-		commander.AddThemeStyleboxOverride("panel", AcademyArt.Box("panel_inner", 14));
-		var top = GetNode<MarginContainer>("Margin/Root/TopBar");
-		var backing = new Panel { MouseFilter = MouseFilterEnum.Ignore, ShowBehindParent = true };
-		backing.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-		backing.AddThemeStyleboxOverride("panel", AcademyArt.Box("panel_inner", 0));
-		top.AddChild(backing);
-		// Leave the title clear of the frame's corner rivets.
-		var title = N<Label>("Title");
-		var padding = new StyleBoxEmpty { ContentMarginLeft = 18 };
-		title.AddThemeStyleboxOverride("normal", padding);
-		AcademyArt.BattleButton(N<Button>("LogButton"), "log");
-		AcademyArt.BattleButton(N<Button>("SettingsButton"), "settings");
-		AcademyArt.BattleButton(N<Button>("HeroBag"), "heroes");
-		AcademyArt.BattleButton(N<Button>("DrawPile"), "draw");
-		AcademyArt.BattleButton(N<Button>("DiscardPile"), "discard");
-		AcademyArt.BattleButton(N<Button>("CatalogButton"), "deck");
+		var layer = GetNode<Control>("BackgroundLayer");
+		layer.AddChild(background);
+		_stage = new BattleDecoration();
+		layer.AddChild(_stage);
+		_stage.Setup(N<Control>("Battlefield"), GetNode<Control>("Margin"), background, _hand);
+		foreach (var path in new[] { "CenterColumn/Battlefield", "CenterColumn/HandArea", "RightSidebar" })
+			GetNode<PanelContainer>("Margin/Root/MainRow/" + path).AddThemeStyleboxOverride("panel", new StyleBoxEmpty());
+		SetupBattleHud();
+		BattleDecoration.ButtonStyle(N<Button>("DrawPile"), "draw");
+		BattleDecoration.ButtonStyle(N<Button>("DiscardPile"), "discard");
+		BattleDecoration.ButtonStyle(N<Button>("CatalogButton"), "deck");
 		foreach (var dialog in GetChildren().OfType<AcceptDialog>())
-		{
-			dialog.AddThemeStyleboxOverride("panel", AcademyArt.Box("panel_outer", 16));
-			AcademyArt.BattleButton(dialog.GetOkButton());
-			foreach (var button in dialog.FindChildren("*", "Button", true, false).OfType<Button>())
-				if (button.GetType() == typeof(Button)) AcademyArt.BattleButton(button);
-		}
+			AcademyStyle.Dialog(dialog);
 	}
 
 	public override void _ExitTree() => _cardResolver?.Dispose();
@@ -116,6 +101,52 @@ public partial class TrainingArena : Control
 		}
 		else AudioManager.Instance?.PlaySfx(GameSfx.Shuffle);
 	}
+	public override void _Input(InputEvent input)
+	{
+		if (input is InputEventMouseButton { Pressed: true } or InputEventKey { Pressed: true })
+			_stage?.Skip();
+		if (input is not InputEventKey { Pressed: true, Echo: false, Keycode: Key.Tab or Key.Escape,
+			AltPressed: false, CtrlPressed: false, MetaPressed: false } key || !IsNodeReady()
+			|| _passiveGate.Expanded || GetChildren().OfType<Window>().Any(window => window.Visible)) return;
+		if (key.Keycode == Key.Tab) _battleInfo.ButtonPressed = !_battleInfo.ButtonPressed;
+		else
+		{
+			// 点选卡牌后焦点仍在按钮上，在按钮消耗 Esc 前先取消当前操作。
+			if (BattleInputLocked || GetViewport().GuiIsDragging()) return;
+			if (_bookmark.Expanded) _bookmark.Collapse();
+			else if (_pendingHero != null || _pendingCard != null || _allyIndex >= 0 || _enemyIndex >= 0) CancelSelection();
+			else if (_rightSidebar.ShowingDetail) _rightSidebar.ShowCommanderOverview();
+			else return;
+		}
+		GetViewport().SetInputAsHandled();
+	}
+
+	public override void _Notification(int what)
+	{
+		if (!IsNodeReady()) return;
+		if (what == NotificationDragBegin)
+		{
+			var data = GetViewport().GuiGetDragData();
+			var source = data.VariantType == Variant.Type.Int && GodotObject.IsInstanceIdValid(data.AsUInt64())
+				? GodotObject.InstanceFromId(data.AsUInt64()) : null;
+			_draggingHero = source is HeroReserveButton;
+			_draggingTargetCard = source is CardTile { Card: { } card } && RequiresUnitTarget(card.Definition);
+			if (!_draggingHero && _pendingHero != null) CancelSelection(false);
+			RefreshBattleInfo();
+		}
+		else if (what == NotificationDragEnd && _draggingTargetCard)
+		{
+			_draggingTargetCard = false;
+			RefreshBattleInfo();
+		}
+		else if (what == NotificationDragEnd && _draggingHero)
+		{
+			_draggingHero = false;
+			if (_pendingHero != null) CancelSelection();
+			RefreshHeroList();
+		}
+	}
+
 	public override void _UnhandledInput(InputEvent input)
 	{
 		if (BattleInputLocked) return;
@@ -131,9 +162,6 @@ public partial class TrainingArena : Control
 			GetViewport().SetInputAsHandled();
 			return;
 		}
-		if (input is not InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape }) return;
-		if (_pendingHero != null || _pendingCard != null || _allyIndex >= 0 || _enemyIndex >= 0) { CancelSelection(); GetViewport().SetInputAsHandled(); return; }
-		if (_rightSidebar.ShowingDetail) { _rightSidebar.ShowCommanderOverview(); GetViewport().SetInputAsHandled(); }
 	}
 	private void ValidateCardScripts()
 	{
@@ -161,9 +189,11 @@ public partial class TrainingArena : Control
 	{
 		if (BattleInputLocked) return;
 		_resolvingAction = true;
+		RefreshBattleInfo();
 		_battle.PlayerActionPoints = _ap;
 		_turnControl.SetDisabled(true);
 		N<Button>("HeroBag").Disabled = true;
+		RefreshHeroList();
 		N<Button>("SettingsButton").Disabled = true;
 		try { await action(); }
 		finally
@@ -171,6 +201,8 @@ public partial class TrainingArena : Control
 			_resolvingAction = false;
 			if (IsInsideTree())
 			{
+				RefreshBattleInfo();
+				RefreshHeroList();
 				N<Button>("SettingsButton").Disabled = false;
 				if (!_battle.IsFinished)
 				{
@@ -180,32 +212,7 @@ public partial class TrainingArena : Control
 			}
 		}
 	}
-	private void BuildCardChoiceDialog()
-	{
-		_cardChoiceDialog = new AcceptDialog { Title = "选择卡牌", MinSize = new(520, 420) }; AddChild(_cardChoiceDialog);
-		_cardChoiceList = new ItemList { SelectMode = ItemList.SelectModeEnum.Multi, CustomMinimumSize = new(500, 340), SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ExpandFill };
-		_cardChoiceDialog.AddChild(_cardChoiceList); _cardChoiceDialog.Confirmed += ConfirmCardChoices; _cardChoiceDialog.Canceled += () => CancelSelection();
-	}
-	private static bool UsesCompositeSelection(CardDefinition definition) => definition.target_kind is CardDefinition.TargetKind.SelectCardsAndEnemies or CardDefinition.TargetKind.SelectOpponentDiscard or CardDefinition.TargetKind.SelectOpponentHand;
-	private void BeginCompositeSelection(CardInstance card, UnitSlot source)
-	{
-		_cardSelection = new() { CardInstanceId = card.InstanceId, OwnerId = "player", Phase = "CARDS", SourceSlot = source.SlotIndex };
-		_cardChoiceList.Clear(); IEnumerable<CardInstance> pool; _cardChoiceMax = 1;
-		if (card.Definition.target_kind == CardDefinition.TargetKind.SelectCardsAndEnemies) { pool = _deck.DiscardPile; _cardChoiceMax = 3; }
-		else if (card.Definition.target_kind == CardDefinition.TargetKind.SelectOpponentDiscard) { pool = _aiDeck.DiscardPile.TakeLast(3); _cardChoiceMax = source.Unit!.Star >= 5 ? 3 : source.Unit.Star >= 4 ? 2 : 1; }
-		else { pool = _aiDeck.Hand; _cardChoiceMax = source.Unit!.Star >= 3 ? 2 : 1; }
-		foreach (var candidate in pool) { var index = _cardChoiceList.AddItem($"{candidate.Definition.display_name}　AP {candidate.CurrentCost()}"); _cardChoiceList.SetItemMetadata(index, candidate.InstanceId); }
-		if (_cardChoiceList.ItemCount == 0) { _status.Text = "没有可选择的卡牌"; _cardSelection = null; return; }
-		_cardChoiceDialog.DialogText = $"选择1至{_cardChoiceMax}张"; _cardChoiceDialog.PopupCenteredRatio(.48f);
-	}
-	private async void ConfirmCardChoices()
-	{
-		if (BattleInputLocked || _cardSelection == null || _pendingCard == null) return; _cardSelection.SelectedCardIds.Clear();
-		for (var i = 0; i < _cardChoiceList.ItemCount && _cardSelection.SelectedCardIds.Count < _cardChoiceMax; i++) if (_cardChoiceList.IsSelected(i)) _cardSelection.SelectedCardIds.Add(_cardChoiceList.GetItemMetadata(i).AsString());
-		if (_cardSelection.SelectedCardIds.Count == 0) { _status.Text = "至少选择1张牌"; _cardChoiceDialog.PopupCenteredRatio(.48f); return; }
-		if (_pendingCard.Definition.target_kind == CardDefinition.TargetKind.SelectCardsAndEnemies) { _cardSelection.Phase = "TARGETS"; _pendingCardTarget = -4; _status.Text = $"请依次选择 {_cardSelection.SelectedCardIds.Count} 个敌方目标"; return; }
-		_cardSelection.IsComplete = true; _cardSelection.Phase = "COMPLETE"; await RunBattleAction(() => UseCard(_allies[_cardSelection.SourceSlot]));
-	}
+
 	private void HandleBattlefieldBlankInput(InputEvent input)
 	{
 		if (BattleInputLocked || input is not InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left }) return;
@@ -218,6 +225,8 @@ public partial class TrainingArena : Control
 	}
 	public void ResetTraining()
 	{
+		_cardNotices.Clear();
+		_immediateResponses.Clear();
 		if (_resolvingAction) return;
 		_resultDialog.Hide();
 		_battleStartedAt = Time.GetTicksMsec();
@@ -257,6 +266,8 @@ public partial class TrainingArena : Control
 		_battle.RuntimeInts.Clear(); _battle.RuntimeStrings.Clear(); _battle.RuntimeFlags.Clear();
 		_apMaximum = Math.Max(1, _rules.PlayerStartingAp);
 		_ap = _rules.PlayerStartingAp; _turn = 1; _battle.Turn = 1; _battle.PlayerActionPoints = _ap; _battle.EnemyActionPoints = _rules.EnemyStartingAp; _battle.PlayerNextTurnBonus = 0; _battle.EnemyNextTurnBonus = 0; _battle.PlayerNextTurnActionPointsOverride = null; _battle.EnemyNextTurnActionPointsOverride = null; _battle.Passives.Clear(); _battle.ResetOutcome();
+		_playerApPeak = _ap;
+		_aiApPeak = _rules.EnemyStartingAp;
 		_battle.SetReserveHeroCount("player", _heroBag.Count); _battle.SetReserveHeroCount("ai", _aiHeroBag.Count);
 		_battle.PlayerZeroNextTurnActionPoints = _battle.EnemyZeroNextTurnActionPoints = false;
 		_battle.CurrentPassiveEvent = null;
@@ -280,7 +291,7 @@ public partial class TrainingArena : Control
 		AddLog($"[color=75d7ff]系统[/color] {(_scenario?.Rules.Description ?? stage?.Description ?? (dummy ? "三职业稻草人就位。" : "敌方持有 4 张英雄牌。"))}");
 		if (_scenario == null && stage?.Rules?.Description is { Length: > 0 } rulesText)
 			AddLog($"[color=ffcc66]关卡规则[/color] {rulesText}");
-		_status.Text = "打开左下角的英雄牌库，选择一名英雄并点击我方空位部署";
+		BattleHint = "展开左侧「待命英雄」，拖动或点选英雄部署";
 		RefreshAll();
 		if (_bgm != null && DisplayServer.GetName() != "headless")
 		{
@@ -304,9 +315,7 @@ public partial class TrainingArena : Control
 	private void ConfigureScenarioControls()
 	{
 		foreach (var name in new[] { "DummyMode", "TestMode", "OpenTestEditor", "ReloadLuaButton" }) N<Control>(name).Hide();
-		var overview = _rightSidebar.GetNode<Control>("CommanderOverview/CommanderContent");
-		overview.GetNode<Label>("EnemyCommander").Text = $"{BattleTitle}\n敌方手牌";
-		overview.GetNode<Label>("PlayerCommander").Text = "星轨卡牌学院\n新生指挥官";
+
 		if (_scenario == null) return;
 		N<Button>("SaveManagerButton").Hide();
 		var quit = N<Button>("SaveExitButton");
@@ -318,6 +327,7 @@ public partial class TrainingArena : Control
 	{
 		var limit = _rules.RoundLimit > 0 ? $"/{_rules.RoundLimit}" : "";
 		N<Label>("Title").Text = $"{BattleTitle} · 第 {_turn}{limit} 回合";
+		_banner.SetRound(BattleTitle, $"{_turn:00}{limit}");
 	}
 
 	private HeroCardInstance CreatePlayerHero(HeroDefinition definition)
@@ -340,6 +350,7 @@ public partial class TrainingArena : Control
 			N<AcceptDialog>("SettingsDialog").Hide();
 			var confirm = new ConfirmationDialog { Title = "认输", DialogText = "认输将结束本场并记录失败。", OkButtonText = "确认认输" };
 			AddChild(confirm);
+			AcademyStyle.Dialog(confirm, destructive: true);
 			confirm.Confirmed += () =>
 			{
 				_forfeited = true;
@@ -446,6 +457,7 @@ public partial class TrainingArena : Control
 		_elapsedBeforeResume = Math.Max(0, save.ElapsedSeconds);
 		_ap = _battle.PlayerActionPoints = save.ActionPoints;
 		_apMaximum = Math.Max(_ap, save.ActionPointsMaximum ?? _rules.PlayerStartingAp);
+		_playerApPeak = _apMaximum;
 		_runId = string.IsNullOrWhiteSpace(save.RunId) ? $"legacy_{save.SavedAt}_{save.Turn}_{save.StageId}_{save.PlayerDeck.Draw.FirstOrDefault()?.InstanceId}" : save.RunId;
 		_research = save.ResearchLoadout ?? _research;
 		_playerDeployedThisTurn = save.PlayerDeployedThisTurn;
@@ -479,14 +491,14 @@ public partial class TrainingArena : Control
 			var definition = knownCards[passive.Card.Id];
 			if (definition.card_kind != CardDefinition.CardKind.Passive) continue;
 			var card = LoadCard(passive.Card, definition, CardInstance.ZoneKind.Set, faceUp: false);
-			_battle.SetPassive(passive.OwnerId, passive.SlotIndex, card);
+			_battle.RestorePassive(passive.OwnerId, passive.SlotIndex, card);
 		}
 		_battle.SetReserveHeroCount("player", _heroBag.Count);
 		_battle.SetReserveHeroCount("ai", _aiHeroBag.Count);
 		RefreshBattleTitle();
 		SynchronizeBattleState();
 		CancelSelection(false);
-		_status.Text = "对局存档已读取";
+		BattleHint = "对局存档已读取";
 		RefreshAll();
 	}
 	private static IEnumerable<CardSave> CardsIn(DeckSave deck) => deck.Draw.Concat(deck.Hand).Concat(deck.Discard).Concat(deck.Exile);
@@ -589,38 +601,121 @@ public partial class TrainingArena : Control
 		for (int i = 0; i < _enemies.Count; i++)
 			_battle.SetSlotUnit("ai", i, _enemies[i].Unit);
 	}
-	private CardExecutionContext CardContext(CardInstance card, UnitState? source = null, UnitState? target = null, bool ai = false)
+	private CardExecutionContext CardContext(CardInstance card, UnitState? source = null, UnitState? target = null, bool ai = false, bool sync = true)
 	{
-		SynchronizeBattleState();
-		return new() { State = _battle, Card = card, OwnerDeck = ai ? _aiDeck : _deck, OpponentDeck = ai ? _deck : _aiDeck, Source = source, Target = target, Selection = ai ? null : _cardSelection, DeployReserveHero = star => DeployReserveHeroFromCard(star, ai), Log = AddLog };
+		if (sync) SynchronizeBattleState();
+		var owner = ai ? _aiDeck : _deck;
+		return new()
+		{
+			State = _battle, Card = card, OwnerDeck = owner, OpponentDeck = ai ? _deck : _aiDeck,
+			Source = source, Target = target, Log = AddLog,
+			Selection = !ai && _cardSelection?.CardInstanceId == card.InstanceId ? _cardSelection : null,
+			DeployReserveHero = star => DeployReserveHeroFromCard(star, ai),
+			DrawHandler = count => DrawWithResponses(owner, count), DamageHandler = ApplyCardDamage,
+		};
 	}
 	private static UnitState FromMonster(MonsterDefinition d) => new() { Definition = d, Name = d.display_name, Type = d.TypeName(), Hp = d.max_hp, MaxHp = d.max_hp, Attack = d.attack, Star = 1, RetaliationRatio = d.retaliation_ratio };
 	private void OpenHeroBag()
 	{
-		var list = N<VBoxContainer>("HeroList"); Clear(list); if (_heroBag.Count == 0) list.AddChild(new Label { Text = "所有英雄均已部署。" });
-		foreach (var hc in _heroBag)
-		{
-			var h = hc.Definition;
-			var state = hc.State;
-			var research = state.RuntimeStrings.GetValueOrDefault("academy_research");
-			var boost = research == null ? "" : $"　研发 {research}";
-			var b = new Button { Text = $"{HeroIdentity(h)} · {h.TypeName()}　HP {state.MaxHp}　攻击 {state.Attack}{boost}\n{h.description}", SizeFlagsVertical = Control.SizeFlags.ExpandFill };
-			AcademyArt.BattleButton(b);
-			b.Icon = h.idle_artwork ?? h.artwork;
-			b.AddThemeConstantOverride("icon_max_width", 76);
-			b.AddThemeConstantOverride("h_separation", 24);
-			b.Pressed += () => SelectHero(hc);
-			list.AddChild(b);
-		}
-		N<AcceptDialog>("HeroBagDialog").PopupCenteredRatio(.62f);
+		if (BattleInputLocked) return;
+		if (_pendingHero != null) { CancelSelection(); return; }
+		if (!RequiresHeroDeployment()) { BattleHint = _playerDeployedThisTurn ? "本回合已部署英雄" : "暂无可部署的英雄或空位"; return; }
+		_bookmark.Open();
 	}
-	public void SelectHero(HeroCardInstance hero) { if (BattleInputLocked || !_heroBag.Contains(hero)) return; if (_playerDeployedThisTurn) { _status.Text = "本回合已经部署过英雄，每回合最多上场1名"; return; } CancelSelection(false); _pendingHero = hero; _rightSidebar.ShowUnit(hero.State, false); N<AcceptDialog>("HeroBagDialog").Hide(); _status.Text = $"免费部署 {hero.Definition.display_name}：点击一个我方空位"; RefreshSelection(); }
+
+	private void RefreshHeroList()
+	{
+		var list = N<GridContainer>("HeroList");
+		// Reserve room for the floating controls only when the enemy row is crowded.
+		bool crowded = _enemies.Count(slot => slot.Unit?.Alive == true) > 1;
+		var frame = N<MarginContainer>("EnemyFrame");
+		var inset = crowded ? 206 : 0;
+		if (frame.GetThemeConstant("margin_left") != inset)
+		{
+			frame.AddThemeConstantOverride("margin_left", inset);
+			frame.AddThemeConstantOverride("margin_right", inset);
+		}
+		RefreshBookmark();
+		// Let Godot finish dispatching the drop before rebuilding its source list.
+		if (_draggingHero) return;
+		if (!list.GetChildren().OfType<HeroReserveButton>().Select(b => b.Hero).SequenceEqual(_heroBag))
+		{
+			Clear(list);
+			foreach (var hero in _heroBag)
+			{
+				var button = new HeroReserveButton();
+				button.Setup(hero, candidate => { SelectHero(candidate); return _pendingHero == candidate && !BattleInputLocked; });
+				list.AddChild(button);
+			}
+		}
+		var available = RequiresHeroDeployment() && !BattleInputLocked;
+		foreach (var button in list.GetChildren().OfType<HeroReserveButton>())
+		{
+			var state = button.Hero.State;
+			button.Disabled = !available;
+			var boost = state.RuntimeStrings.GetValueOrDefault("academy_research");
+			button.TooltipText = $"{state.Name} · {state.Type}　HP {state.MaxHp}　攻击 {state.Attack}\n{button.Hero.Definition.description}"
+				+ (boost == null ? "" : $"\n研发 {boost}") + (available ? "\n拖入我方分镜，或点选后选择站位" : "");
+		}
+	}
+
+	public void SelectHero(HeroCardInstance hero)
+	{
+		if (BattleInputLocked || !_heroBag.Contains(hero)) return;
+		if (!RequiresHeroDeployment()) { BattleHint = _playerDeployedThisTurn ? "本回合已部署英雄" : "我方已满员"; return; }
+		CancelSelection(false);
+		_pendingHero = hero;
+		BattleHint = $"部署 {hero.State.Name}　·　选择空位　　Esc 取消";
+		RefreshSelection();
+	}
+	// Leader health applies immediately, including to the first hero herself.
+	private int DeploymentHpBonus(HeroCardInstance hero) =>
+		_leaderId == "" ? (hero.Definition.id == "hero_role_1" ? GuardHpBonus : 0)
+		: _leaderId == "hero_role_1" && (_leaderTurns > 0 || LeaderIsStarTwo()) ? GuardHpBonus : 0;
+	private const int GuardHpBonus = 50;
+
 	private async void AllyChosen(UnitSlot slot)
 	{
 		if (BattleInputLocked) return;
-		if (_pendingHero != null) { if (_playerDeployedThisTurn) { _status.Text = "本回合已经部署过英雄"; return; } if (slot.Unit?.Alive == true) { _status.Text = "该站位已有存活英雄"; return; } var hero = _pendingHero; slot.SetUnit(hero.Deploy()); _battle.SetSlotUnit("player", slot.SlotIndex, slot.Unit); _heroBag.Remove(hero); _battle.DecrementReserveHero("player"); _playerDeployedThisTurn = true; if (_leaderId == "") { _leaderId = hero.Definition.id.ToString(); _leaderTurns = hero.Definition.CustomValue("leader_duration", 0).AsInt32(); ApplyLeaderBonus(); } else if (_leaderId == "hero_role_1" && (_leaderTurns > 0 || LeaderIsStarTwo())) { slot.Unit!.MaxHp += 50; slot.Unit.Hp += 50; } AddLog($"[color=75d7ff]免费部署[/color] {hero.Definition.display_name} 进入我方 {slot.SlotIndex + 1} 号位（本回合部署次数已用）。"); _pendingHero = null; _allyIndex = -1; _status.Text = $"{hero.Definition.display_name} 已部署，选择英雄或锦囊继续行动"; _rightSidebar.ShowUnit(slot.Unit!, false); RefreshAll(); AudioManager.Instance?.PlaySfx(GameSfx.Advance); await slot.PlayDeployAnimation(); return; }
+		if (_pendingHero is { } hero)
+		{
+			if (_playerDeployedThisTurn) { BattleHint = "本回合已经部署过英雄"; return; }
+			if (slot.Unit?.Alive == true) { BattleHint = "该站位已有存活英雄"; return; }
+			slot.SetUnit(hero.Deploy());
+			_battle.SetSlotUnit("player", slot.SlotIndex, slot.Unit);
+			_heroBag.Remove(hero);
+			_battle.DecrementReserveHero("player");
+			_playerDeployedThisTurn = true;
+			if (_leaderId == "")
+			{
+				_leaderId = hero.Definition.id.ToString();
+				_leaderTurns = hero.Definition.CustomValue("leader_duration", 0).AsInt32();
+				ApplyLeaderBonus();
+			}
+			else
+			{
+				var hpBonus = DeploymentHpBonus(hero);
+				slot.Unit!.MaxHp += hpBonus;
+				slot.Unit.Hp += hpBonus;
+			}
+			AddLog($"[color=75d7ff]免费部署[/color] {hero.Definition.display_name} 进入我方 {slot.SlotIndex + 1} 号位（本回合部署次数已用）。");
+			_pendingHero = null;
+			_allyIndex = -1;
+			BattleHint = $"{hero.Definition.display_name} 已部署至 {slot.SlotIndex + 1} 号位";
+			// Refresh leader-adjusted HP before folding the detail panel away.
+			_rightSidebar.ShowUnit(slot.Unit!, false);
+			_rightSidebar.ShowCommanderOverview();
+			RefreshAll();
+			AudioManager.Instance?.PlaySfx(GameSfx.Advance);
+			_cardNotices.Play(slot, BattleFeedback.Kind.Deploy, "登场");
+			await PresentPose(slot.PlayDeployAnimation());
+			return;
+		}
 		if (slot.Unit?.Alive != true) return;
-		ShowUnitDetail(slot);
+		if (_pendingCard == null) ShowUnitDetail(slot);
+		else if (!RequiresUnitTarget(_pendingCard.Definition) || _cardSelection?.Phase == "TARGETS" ||
+			(_pendingCard.Definition.target_kind == CardDefinition.TargetKind.Enemy && !NeedsSource(_pendingCard.Definition)) ||
+			!CardApi.Eligible(slot.Unit)) return;
 		if (_pendingCard == null && _allyIndex == slot.SlotIndex && _enemyIndex < 0) return;
 		_allyIndex = slot.SlotIndex; _enemyIndex = -1;
 		if (_pendingCard is { } card)
@@ -629,17 +724,17 @@ public partial class TrainingArena : Control
 				await RunBattleAction(() => UseCard(slot));
 			else PreviewCard(slot);
 		}
-		else _status.Text = $"已选择 {slot.Unit.Name}；请选择敌方目标";
+		else BattleHint = $"已选择 {slot.Unit.Name}；请选择敌方目标";
 		RefreshSelection();
 	}
 	private async void EnemyChosen(UnitSlot slot)
 	{
 		if (BattleInputLocked || slot.Unit?.Alive != true) return;
-		ShowUnitDetail(slot);
+		if (_pendingCard == null && _pendingHero == null) ShowUnitDetail(slot);
 		if (_pendingCard != null)
 		{
 			if (_playerBattlePhaseSkipped) return;
-			if (!slot.Unit.CardTargetable) { _status.Text = "该召唤物不能成为锦囊目标"; return; }
+			if (!slot.Unit.CardTargetable) { BattleHint = "该召唤物不能成为锦囊目标"; return; }
 			if (_pendingCard.Definition.target_kind == CardDefinition.TargetKind.SelectCardsAndEnemies && _cardSelection?.Phase == "TARGETS")
 			{
 				_cardSelection.EnemySlots.Add(slot.SlotIndex);
@@ -652,18 +747,18 @@ public partial class TrainingArena : Control
 					_cardSelection.Phase = "COMPLETE";
 					await RunBattleAction(() => UseCard(_allies[_cardSelection.SourceSlot]));
 				}
-				else _status.Text = $"继续选择目标（{count}/{total}）";
+				else BattleHint = $"继续选择目标（{count}/{total}）";
 				return;
 			}
 			if (_pendingCard.Definition.target_kind is CardDefinition.TargetKind.Enemy or CardDefinition.TargetKind.AllyEnemyPair)
 			{
-				if (NeedsSource(_pendingCard.Definition) && (_allyIndex < 0 || _allies[_allyIndex].Unit?.Alive != true)) { _status.Text = "请先选择我方英雄"; return; }
+				if (NeedsSource(_pendingCard.Definition) && (_allyIndex < 0 || _allies[_allyIndex].Unit?.Alive != true)) { BattleHint = "请先选择我方英雄"; return; }
 				if (_enemyIndex == slot.SlotIndex) await RunBattleAction(() => UseEnemyCard(slot));
 				else PreviewEnemyCard(slot);
 			}
 			return;
 		}
-		if (_allyIndex < 0 || _allies[_allyIndex].Unit?.Alive != true) { _status.Text = "已查看敌方英雄。先选择我方英雄，再选择攻击目标。"; return; }
+		if (_allyIndex < 0 || _allies[_allyIndex].Unit?.Alive != true) { BattleHint = "已查看敌方英雄。先选择我方英雄，再选择攻击目标。"; return; }
 		if (_enemyIndex == slot.SlotIndex) { await ConfirmAttack(); return; }
 		_enemyIndex = slot.SlotIndex;
 		UpdatePreview();
@@ -681,24 +776,24 @@ public partial class TrainingArena : Control
 		var counter = PreviewHpDamage(a, Retaliation(a, d));
 		_allies[_allyIndex].SetActionPreview($"HP {a.Hp} → {Math.Max(0, a.Hp - counter)}（反伤）");
 		_enemies[_enemyIndex].SetActionPreview($"HP {d.Hp} → {Math.Max(0, d.Hp - damage)}（受击）");
-		_status.Text = $"{BattleRules.GetRelation(a.Type, d.Type)}：伤害 {damage}，反伤 {counter}；再次点击目标结算";
+		BattleHint = $"{BattleRules.GetRelation(a.Type, d.Type)}：伤害 {damage}，反伤 {counter}；再次点击目标结算";
 	}
 
 	public Task ConfirmAttack() => RunBattleAction(async () =>
 	{
 		if (_playerBattlePhaseSkipped) return;
 		if (_allyIndex < 0 || _enemyIndex < 0) return;
-		if (_ap <= 0) { _status.Text = "普通攻击需要 1 点行动点"; return; }
+		if (_ap <= 0) { BattleHint = "普通攻击需要 1 点行动点"; return; }
 		var attacker = _allies[_allyIndex];
 		var defender = _enemies[_enemyIndex];
-		if (!CanAttack(attacker.Unit) || defender.Unit?.Alive != true) { _status.Text = "该英雄本回合无法再次攻击"; return; }
+		if (!CanAttack(attacker.Unit) || defender.Unit?.Alive != true) { BattleHint = "该英雄本回合无法再次攻击"; return; }
 		var landed = await ResolveAttack(attacker, defender, ai: false);
 		CancelSelection(false);
-		if (!_battle.IsFinished) _status.Text = landed ? "攻击结算完成" : "此次攻击被阻止";
+		if (!_battle.IsFinished) BattleHint = landed ? "攻击结算完成" : "此次攻击被阻止";
 		RefreshAll();
 	});
 
-	private async Task<bool> ResolveAttack(UnitSlot attackerSlot, UnitSlot defenderSlot, bool ai)
+	private async Task<bool> ResolveAttack(UnitSlot attackerSlot, UnitSlot defenderSlot, bool ai, bool free = false)
 	{
 		var attacker = attackerSlot.Unit!;
 		var defender = defenderSlot.Unit!;
@@ -707,16 +802,20 @@ public partial class TrainingArena : Control
 		var defenseDeck = ai ? _deck : _aiDeck;
 		var attackDeck = ai ? _aiDeck : _deck;
 		var stealth = attacker.RuntimeFlags.Contains("stealth");
-		if (attacker.HasAttackedThisTurn) attacker.ExtraAttacksRemaining--;
-		else attacker.HasAttackedThisTurn = true;
-		if (ai) _battle.EnemyActionPoints--;
-		else _battle.PlayerActionPoints = --_ap;
+		var priorAp = ai ? _battle.EnemyActionPoints : _ap;
+		if (!free)
+		{
+			if (attacker.HasAttackedThisTurn) attacker.ExtraAttacksRemaining--;
+			else attacker.HasAttackedThisTurn = true;
+			if (ai) _battle.EnemyActionPoints--;
+			else _battle.PlayerActionPoints = --_ap;
+		}
 
 		var attack = new PassiveEventContext
 		{
 			EventKey = "BEFORE_ATTACK", SourceUnit = attacker, SubjectUnit = defender, AttackTarget = defender,
 			AttackTargetSlot = defenderSlot.SlotIndex,
-			AliveAllySlots = defenders.Where(slot => slot.Unit?.Alive == true).Select(slot => slot.SlotIndex).ToArray(),
+			AliveAllySlots = defenders.Where(slot => slot.Unit is { Alive: true, CountsForOutcome: true }).Select(slot => slot.SlotIndex).ToArray(),
 		};
 		var blocked = !stealth && await TriggerPassive(defenders, defenseDeck, attack.EventKey, attack);
 		if (!blocked && attacker.Alive)
@@ -728,11 +827,11 @@ public partial class TrainingArena : Control
 			var retaliation = Retaliation(attacker, defender);
 			var damage = await ResolveAttackHit(attacker, defenderSlot, BattleRules.CalculateAttackValue(attacker, defender), defenders, defenseDeck, stealth);
 			var counter = await ResolveAttackHit(defender, attackerSlot, retaliation, attackers, attackDeck);
-			if (!ai) GainExp(attacker, 2);
+			if (!ai && !free) GainExp(attacker, 2);
 			AddLog($"[color=ffcc66]攻击[/color] {attacker.Name} → {defender.Name}：伤害 {damage}，反伤 {counter}。");
 		}
 		else AddLog($"[color=ff99aa]反制[/color] {attacker.Name} 的攻击被阻止。");
-		if ((ai ? _battle.EnemyActionPoints : _ap) == 0) await CheckActionPointsZero(attackDeck.OwnerId);
+		if (!free) await CheckActionPointsZero(attackDeck.OwnerId, priorAp);
 		await MarkDefeated();
 		attackerSlot.Refresh();
 		defenderSlot.Refresh();
@@ -747,10 +846,20 @@ public partial class TrainingArena : Control
 		var hit = new PassiveEventContext
 		{
 			EventKey = "BEFORE_DAMAGE", SourceUnit = source, SubjectUnit = target, AttackTarget = target,
-			AttackTargetSlot = targetSlot.SlotIndex, PendingDamage = Math.Max(0, amount - target.ShieldPoints),
+			AttackTargetSlot = targetSlot.SlotIndex, PendingDamage = DamageResolution.PreviewHpDamage(target, amount),
 		};
-		if (!skipResponses && await TriggerPassive(defenders, defenseDeck, hit.EventKey, hit)) return 0;
-		return DamageResolution.Apply(new(source, target, null, raw), amount).FinalHpDamage;
+		if (!skipResponses && await TriggerPassive(defenders, defenseDeck, hit.EventKey, hit))
+		{
+			_cardNotices.Play(targetSlot, BattleFeedback.Kind.Cancel, "抵消伤害");
+			return 0;
+		}
+		var hp = target.Hp;
+		var result = DamageResolution.Apply(new(source, target, null, raw), amount);
+		if (result.Cancelled) _cardNotices.Play(targetSlot, BattleFeedback.Kind.Cancel, "替身生效");
+		if (result.AbsorbedByShield > 0) _cardNotices.Play(targetSlot, BattleFeedback.Kind.Shield, $"护盾 −{result.AbsorbedByShield}");
+		if (target.Hp != hp) _cardNotices.Play(targetSlot, target.Hp < hp ? BattleFeedback.Kind.Damage : BattleFeedback.Kind.Heal,
+			$"{target.Hp - hp:+0;-0}");
+		return result.FinalHpDamage;
 	}
 
 	private static int Retaliation(UnitState a, UnitState d)
@@ -760,32 +869,49 @@ public partial class TrainingArena : Control
 		return a.Id == "hero_role_2" && a.SkillTurns > 0 ? Mathf.RoundToInt(amount * (a.Star >= 5 ? 1.2f : 1.4f)) : amount;
 	}
 
-	private static int PreviewHpDamage(UnitState target, int amount) => Math.Max(0, DamageResolution.ModifyNormalDamage(target, amount) - target.ShieldPoints);
+	private static int PreviewHpDamage(UnitState target, int amount) => DamageResolution.PreviewHpDamage(target, DamageResolution.ModifyNormalDamage(target, amount));
 	private async void ChooseCard(CardInstance card)
 	{
 		if (BattleInputLocked || _playerBattlePhaseSkipped || !_deck.Hand.Contains(card)) return;
-		if (card.Definition.handler_key == "HEAVENLY_REINFORCEMENT" && (_playerDeployedThisTurn || _heroBag.Count == 0 || !_allies.Any(slot => slot.Unit?.Alive != true))) { _status.Text = "天降神兵需要未使用部署次数、剩余英雄和空位"; return; }
-		if (card.Definition.handler_key == "BREAKER" && _allies.Count(s => s.Unit?.Alive == true) >= _enemies.Count(s => s.Unit?.Alive == true)) { _status.Text = "破局者仅能在己方存活英雄较少时使用"; return; }
-		if (!card.CanPlay) { _status.Text = $"「{card.Definition.display_name}」冷却剩余 {card.CooldownRemaining} 回合"; return; }
+		if (_pendingCard != null && _pendingCard != card) CancelSelection(false);
+		if (card.Definition.handler_key == "HEAVENLY_REINFORCEMENT" && (_playerDeployedThisTurn || _heroBag.Count == 0 || !_allies.Any(slot => slot.Unit?.Alive != true))) { BattleHint = "天降神兵需要未使用部署次数、剩余英雄和空位"; return; }
+		if (card.Definition.handler_key == "BREAKER" && _allies.Count(s => CardApi.Eligible(s.Unit)) >= _enemies.Count(s => CardApi.Eligible(s.Unit))) { BattleHint = "破局者仅能在己方存活英雄较少时使用"; return; }
+		if (!card.CanPlay) { BattleHint = $"「{card.Definition.display_name}」冷却剩余 {card.CooldownRemaining} 回合"; return; }
 		ShowCardDetail(card);
-		foreach (var c in _hand.GetChildren().OfType<CardTile>()) c.ClearActionPreview();
+		ClearCardPreviews();
 		if (card.Definition.card_kind == CardDefinition.CardKind.Passive)
 		{
-			if (EffectiveCost(card) > _ap) { _status.Text = "行动点不足"; return; }
+			if (EffectiveCost(card) > _ap) { BattleHint = "行动点不足"; return; }
 			if (_pendingCard == card && _pendingCardTarget == -3) { await RunBattleAction(() => PlacePassive(card)); return; }
 			PrepareCardSelection(card, -3);
 			var passiveIndex = _deck.Hand.IndexOf(card);
 			if (passiveIndex >= 0 && _hand.GetChild(passiveIndex) is CardTile passiveTile) passiveTile.SetActionPreview("战门", "背面设置；再次点击确认");
-			_status.Text = $"被动锦囊「{card.Definition.display_name}」已预览；再次点击该牌设置到战门";
+			BattleHint = $"被动锦囊「{card.Definition.display_name}」已预览；再次点击该牌设置到战门";
 			return;
 		}
-		if (!NeedsSource(card.Definition) && card.Definition.target_kind is CardDefinition.TargetKind.None or CardDefinition.TargetKind.AllEnemies or CardDefinition.TargetKind.SelectCards) { if (_pendingCard == card && _pendingCardTarget == -2) await RunBattleAction(() => UseNoTargetCard(card)); else { PrepareCardSelection(card, -2); _status.Text = $"{card.Definition.display_name}：{NoTargetPreview(card)}；再次点击该牌确认"; } return; }
+		if (!RequiresUnitTarget(card.Definition))
+		{
+			if (EffectiveCost(card) > _ap) { BattleHint = "行动点不足"; return; }
+			if (_pendingCard == card && _pendingCardTarget == -2)
+			{
+				if (card.Definition.target_kind == CardDefinition.TargetKind.SelectCards &&
+					(card.Definition.handler_key != "DISCARD_DRAW_AP" || _deck.Hand.Count > 1 && !_battle.PreventsDiscard("player")))
+					BeginCompositeSelection(card, null);
+				else await RunBattleAction(() => UseNoTargetCard(card));
+			}
+			else
+			{
+				PrepareCardSelection(card, -2);
+				BattleHint = $"{card.Definition.display_name}　{NoTargetPreview(card)}　再次点击确认";
+			}
+			return;
+		}
 		var hasFreeSelfTarget = card.Definition.target_kind == CardDefinition.TargetKind.AllyHero && _allies.Any(slot => slot.Unit is { Alive: true, Id: "hero_role_3", Star: >= 5, FreeSelfCards: > 0 });
-		if (EffectiveCost(card) > _ap && !hasFreeSelfTarget) { _status.Text = "行动点不足"; return; }
-		PrepareCardSelection(card, -1); _status.Text = card.Definition.target_kind == CardDefinition.TargetKind.Enemy && !NeedsSource(card.Definition) ? $"锦囊「{card.Definition.display_name}」：请选择敌方英雄预览效果" : $"锦囊「{card.Definition.display_name}」：请选择我方英雄预览效果";
+		if (EffectiveCost(card) > _ap && !hasFreeSelfTarget) { BattleHint = "行动点不足"; return; }
+		PrepareCardSelection(card, -1); BattleHint = card.Definition.target_kind == CardDefinition.TargetKind.Enemy && !NeedsSource(card.Definition) ? $"锦囊「{card.Definition.display_name}」：请选择敌方英雄预览效果" : $"锦囊「{card.Definition.display_name}」：请选择我方英雄预览效果";
 	}
 	private static bool NeedsSource(CardDefinition definition) => definition.components.Source.Selector != "NONE" || definition.target_kind == CardDefinition.TargetKind.AllyEnemyPair;
-	private void PrepareCardSelection(CardInstance card, int targetState) { _pendingCard = card; _pendingCardTarget = targetState; _pendingHero = null; _allyIndex = _enemyIndex = -1; foreach (var slot in _allies.Concat(_enemies)) slot.ClearActionPreview(); _hand.SetSelected(_deck.Hand.IndexOf(card)); }
+	private void PrepareCardSelection(CardInstance card, int targetState) { _cardSelection = null; _pendingCard = card; _pendingCardTarget = targetState; _pendingHero = null; _allyIndex = _enemyIndex = -1; foreach (var slot in _allies.Concat(_enemies)) slot.ClearActionPreview(); _hand.SetSelected(_deck.Hand.IndexOf(card)); RefreshSelection(); }
 
 	private async Task UseCard(UnitSlot slot)
 	{
@@ -798,17 +924,17 @@ public partial class TrainingArena : Control
 		}
 		await ResolveActiveCard(card, unit, unit, ai: false);
 	}
-	private void PreviewCard(UnitSlot slot) { var d = _pendingCard!.Definition; var u = slot.Unit!; var effect = d.handler_key switch { "HEAL_PERCENT" => $"HP {u.Hp} → {Math.Min(u.MaxHp, u.Hp + Mathf.RoundToInt(u.MaxHp * ParamFloat(d, "max_hp_ratio", .15f)))}", "STAR_UP" => $"星级 {u.Star} → {Math.Min(6, u.Star + 1)}", "APPLY_SHIELD" => $"护盾 {u.ShieldPoints} → {u.ShieldPoints + Mathf.RoundToInt(u.MaxHp * ParamFloat(d, "max_hp_ratio", .2f))}", "APPLY_DAMAGE_ATTACK_BUFF" => $"攻击 {u.Attack} → {u.Attack + Mathf.RoundToInt(u.Attack * ParamFloat(d, "attack_increase", .25f))}", "EXTRA_ATTACK_BUFF" => $"攻击 {u.Attack} → {u.Attack + Mathf.RoundToInt(u.Attack * ParamFloat(d, "attack_increase", .1f))}；攻击次数+{Param(d, "extra_attacks", 1)}", _ => "按卡面规则结算" }; _pendingCardTarget = slot.SlotIndex; _allyIndex = slot.SlotIndex; var i = _deck.Hand.IndexOf(_pendingCard); if (i >= 0 && _hand.GetChild(i) is CardTile tile) tile.SetActionPreview(u.Name, effect); slot.SetActionPreview(effect); _status.Text = d.target_kind == CardDefinition.TargetKind.AllyEnemyPair ? "已选择我方英雄；请选择敌方英雄预览" : "效果已预览，再次点击同一英雄确认使用"; RefreshSelection(); }
-	private void PreviewEnemyCard(UnitSlot slot)
-	{
-		var card = _pendingCard!; var unit = slot.Unit!; _enemyIndex = slot.SlotIndex;
-		var effect = card.Definition.handler_key switch { "DAMAGE_STAR_ALL" => $"HP {unit.Hp} → {Math.Max(0, unit.Hp - Param(card.Definition, "damage", 15))}", "LINK_RESONANCE" when _allyIndex >= 0 => $"HP {unit.Hp} → {Math.Max(0, unit.Hp - _allies[_allyIndex].Unit!.Attack)}", "APPLY_DAMAGE_HEAL_AMPLIFY" => "本回合受到的伤害与回复提高10%", _ => "按卡面规则结算" };
-		var i = _deck.Hand.IndexOf(card); if (i >= 0 && _hand.GetChild(i) is CardTile tile) tile.SetActionPreview(unit.Name, effect); slot.SetActionPreview(effect); _status.Text = "效果已预览，再次点击同一敌方英雄确认使用"; RefreshSelection();
-	}
 
-	private Task UseEnemyCard(UnitSlot slot) => _pendingCard is { } card
-		? ResolveActiveCard(card, _allyIndex >= 0 ? _allies[_allyIndex].Unit : null, slot.Unit, ai: false)
-		: Task.CompletedTask;
+	private Task UseEnemyCard(UnitSlot slot)
+	{
+		if (_pendingCard is not { } card) return Task.CompletedTask;
+		if (card.Definition.handler_key == "GRAFT_BUFF" && _allyIndex >= 0)
+		{
+			BeginCompositeSelection(card, _allies[_allyIndex], slot);
+			return Task.CompletedTask;
+		}
+		return ResolveActiveCard(card, _allyIndex >= 0 ? _allies[_allyIndex].Unit : null, slot.Unit, false);
+	}
 
 	private Task UseNoTargetCard(CardInstance card) => ResolveActiveCard(card, null, null, ai: false);
 
@@ -816,96 +942,100 @@ public partial class TrainingArena : Control
 	{
 		var owner = ai ? _aiDeck : _deck;
 		var opposing = ai ? _deck : _aiDeck;
-		var ownerSlots = ai ? _enemies : _allies;
 		var opposingSlots = ai ? _allies : _enemies;
 		var definition = card.Definition;
 		var apBefore = ai ? _battle.EnemyActionPoints : _ap;
-		var scoutFree = !ai && definition.target_kind == CardDefinition.TargetKind.AllyHero
-			&& target is { Id: "hero_role_3", Star: >= 5, FreeSelfCards: > 0 };
-		var cost = scoutFree ? 0 : ai ? AiEffectiveCost(card) : EffectiveCost(card);
-		if (!owner.Hand.Contains(card) || !card.CanPlay) return;
-		if (cost > apBefore || (definition.cost_mode == "VARIABLE_AP" && apBefore <= 0 && !card.IsTemporaryCopy))
+		var opponentHand = opposing.Hand.Count;
+		var cost = ai ? EffectiveCardCost(card, "ai", apBefore, source) : EffectivePlayerCost(card, source);
+		var index = owner.Hand.IndexOf(card);
+		if (index < 0 || !card.CanPlay) return;
+		if (cost > apBefore)
 		{
-			if (!ai) _status.Text = "行动点不足";
+			if (!ai) BattleHint = $"需要 {cost} 点行动点，当前剩余 {apBefore} 点";
 			return;
 		}
-		if (definition.handler_key == "STAR_UP" && target?.Star >= 6)
+		// 先腾出手牌位。结算中的牌不参与弃牌、抽牌洗回、随机选牌或手牌上限。
+		owner.Hand.RemoveAt(index);
+		void Reject(string reason)
 		{
-			if (!ai) _status.Text = "该英雄已达到 6 星";
-			return;
+			owner.Hand.Insert(Math.Min(index, owner.Hand.Count), card);
+			if (ai) return;
+			CancelSelection(false);
+			BattleHint = reason;
+			RefreshAll();
 		}
-		if (definition.handler_key == "DESPERATE_GAMBIT" && source?.Hp <= 1)
-		{
-			if (!ai) _status.Text = "使用者的生命不足";
-			return;
-		}
-		await AnimateCard(card);
+		var exec = CardContext(card, source, target, ai);
+		if (!CardApi.ValidateActive(exec, out var error)) { Reject(error); return; }
+		await AnimateCard(card, cost);
 		var counterable = definition.handler_key != "TRUE_DAMAGE";
 		var cancelled = counterable && _battle.RuntimeFlags.Remove($"cancel_active:{owner.OwnerId}");
 		if (ai && counterable && _cancelNextEnemyEffect) { _cancelNextEnemyEffect = false; cancelled = true; }
-		if (!cancelled && target != null && opposingSlots.Any(slot => slot.Unit == target))
-		{
+		if (counterable && !cancelled && target != null && opposingSlots.Any(slot => slot.Unit == target))
 			cancelled = await TriggerPassive(opposingSlots, opposing, "CARD_TARGETED", new()
 			{
 				EventKey = "CARD_TARGETED", SubjectOwnerId = owner.OwnerId, SubjectCard = card,
 				SubjectUnit = target, SourceUnit = source,
 			});
-		}
-		var damageBlocked = false;
-		if (!cancelled && definition.handler_key == "DEAL_DAMAGE" && target is { Alive: true })
-		{
-			var slot = opposingSlots.FirstOrDefault(slot => slot.Unit == target);
-			if (slot != null)
-			{
-				var damage = DamageResolution.ModifyNormalDamage(target, Param(definition, "damage", 25));
-				var hit = new PassiveEventContext
-				{
-					EventKey = "BEFORE_DAMAGE", SourceUnit = source, SubjectUnit = target, AttackTarget = target, SubjectCard = card,
-						AttackTargetSlot = slot.SlotIndex, PendingDamage = Math.Max(0, damage - target.ShieldPoints),
-				};
-				damageBlocked = await TriggerPassive(opposingSlots, opposing, hit.EventKey, hit);
-			}
-		}
+
+		var before = CaptureEffects();
 		var previousStar = target?.Star ?? 0;
-		if (!cancelled && !damageBlocked)
+		_immediateResponses.Clear();
+		if (!cancelled)
 		{
-			if (!_cardResolver.Resolve(CardContext(card, source, target, ai), out var error))
+			if (!_cardResolver.Resolve(exec, out error))
 			{
-				AddLog($"[color=ff6666]锦囊结算失败[/color] 「{definition.display_name}」：{error}");
-				if (!ai) { CancelSelection(false); _status.Text = error; RefreshAll(); }
+				if (error == "CANCELLED") error = "当前条件无法发动这张锦囊";
+				AddLog($"[color=ff6666]锦囊结算失败[/color] 「{definition.display_name}」{error}");
+				Reject(error);
 				return;
 			}
-			if (definition.handler_key == "CANCEL_NEXT_ACTIVE") _battle.RuntimeFlags.Add($"cancel_active:{opposing.OwnerId}");
 			if (definition.handler_key == "STAR_UP" && target != null) await ApplyStarStats(target, previousStar, ai);
+			if (definition.handler_key == "CICADA_ESCAPE") source!.RuntimeInts["cicada_applied_round"] = _turn;
+			if (definition.handler_key == "BREAKER")
+				foreach (var ally in ai ? _battle.EnemyUnits : _battle.PlayerUnits)
+					if (ally.RuntimeInts.GetValueOrDefault("breaker_rounds") > 0)
+						ally.RuntimeInts["breaker_applied_round"] = _turn;
 		}
-		if (scoutFree) target!.FreeSelfCards--;
 		var apAfterEffect = ai ? _battle.EnemyActionPoints : _battle.PlayerActionPoints;
-		var remaining = Math.Max(0, apAfterEffect - (!cancelled && definition.handler_key == "CONSUME_AP_REFUND_NEXT" ? 0 : cost));
-		if (ai) _battle.EnemyActionPoints = remaining;
+		// X 费牌由脚本原子地支付并返还。被抵消时未执行脚本，仍须支付费用。
+		var paidByScript = !cancelled && definition.handler_key is "CONSUME_AP_REFUND_NEXT" or "CONSUME_AP_DRAW_REFUND";
+		var remaining = Math.Max(0, apAfterEffect - (paidByScript ? 0 : cost));
+		if (ai) _aiApPeak = Math.Max(_aiApPeak, _battle.EnemyActionPoints = remaining);
 		else
 		{
 			_battle.PlayerActionPoints = _ap = remaining;
+			_playerApPeak = Math.Max(_playerApPeak, remaining);
 			if (definition.id.ToString() == _freeCardId) _freeCardId = "";
+			else if (IsScoutFree(card, source)) source!.FreeSelfCards--;
 		}
+		var result = cancelled ? "被抵消" : ActiveResultText(exec, before);
 		owner.FinishPlayedCard(card);
+		_battle.ConsumeNextActiveCostIncrease(owner.OwnerId);
 		ConsumeChainDiscount(owner.OwnerId, card);
-		if (cancelled || damageBlocked) await Announce(cancelled ? $"「{definition.display_name}」被抵消" : $"「{definition.display_name}」的伤害被阻止");
+
+		if (_immediateResponses.Count > 0) result = string.Join(" · ", _immediateResponses.Append(result).Where(x => x.Length > 0));
+		ShowEffects(card, before, result);
+		if (cancelled)
+		{
+			var slot = target == null ? null : _allies.Concat(_enemies).FirstOrDefault(s => s.Unit == target);
+			_cardNotices.Play(slot, BattleFeedback.Kind.Cancel, "抵消");
+			await Announce($"「{definition.display_name}」被抵消");
+		}
 		else await TriggerPassive(opposingSlots, opposing, "AFTER_CARD_RESOLVE", new()
 		{
 			EventKey = "AFTER_CARD_RESOLVE", SubjectCard = card, SubjectOwnerId = owner.OwnerId,
 		});
-		if (owner.Hand.Count == 0) await TriggerPassive(ownerSlots, owner, "HAND_EMPTY", new() { EventKey = "HAND_EMPTY", SubjectOwnerId = owner.OwnerId });
-		if (apBefore > 0 && (ai ? _battle.EnemyActionPoints : _ap) == 0) await CheckActionPointsZero(owner.OwnerId);
-		AddLog($"[color=dd99ff]锦囊[/color] 「{definition.display_name}」{(cancelled ? "被抵消" : "已结算")}。");
+		await CheckHandEmpty(owner);
+		if (opponentHand > 0 && opposing.Hand.Count == 0) await CheckHandEmpty(opposing);
+		await CheckActionPointsZero(owner.OwnerId, apBefore);
 		await MarkDefeated();
 		if (!ai)
 		{
 			CancelSelection(false);
-			if (!_battle.IsFinished) _status.Text = cancelled ? "锦囊被抵消" : "锦囊已结算";
+			if (!_battle.IsFinished) BattleHint = _status.Text;
 		}
 		RefreshAll();
 	}
-	private string NoTargetPreview(CardInstance card) => card.Definition.handler_key switch { "STEAL_TEMPORARY" => $"敌方手牌 {_aiDeck.Hand.Count} → {Math.Max(0, _aiDeck.Hand.Count - 1)}；我方 {_deck.Hand.Count} → {Math.Min(DeckState.HandLimit, _deck.Hand.Count + 1)}", "DISCARD_DRAW_AP" => $"弃置至多{Param(card.Definition, "discard_up_to", 3)}张其他手牌，抽{Param(card.Definition, "draw", 2)}张，行动点+{Param(card.Definition, "ap_gain", 2)}", "APPLY_GRUDGE" => $"所有敌方英雄获得{Param(card.Definition, "stacks", 3)}层怨恨", "SELECT_FROM_PILES" => $"从抽牌堆和弃牌堆获得最多{Param(card.Definition, "count", 2)}张不同卡", _ => "按卡面规则结算" };
 
 	private async Task ApplyStarStats(UnitState unit, int previousStar, bool ai)
 	{
@@ -941,59 +1071,79 @@ public partial class TrainingArena : Control
 	private async Task PlacePassive(CardInstance card)
 	{
 		var gate = _battle.NextPassiveGateIndex("player");
-		if (gate < 0) { _status.Text = $"战门最多放置 {BattleState.PassiveGateCapacity} 张伏牌"; return; }
-		if (!_battle.TryPlacePassive("player", gate, card, out var error)) { _status.Text = error; return; }
-		if (!_deck.SetPassive(card)) { _battle.RemovePassive(card); _status.Text = "被动锦囊盖放失败"; return; }
+		if (gate < 0) { BattleHint = $"战门最多放置 {BattleState.PassiveGateCapacity} 张伏牌"; return; }
+		if (!_battle.TryPlacePassive("player", gate, card, out var error)) { BattleHint = error; return; }
+		if (!_deck.SetPassive(card)) { _battle.RemovePassive(card); BattleHint = "被动锦囊盖放失败"; return; }
+		var priorAp = _ap;
 		_battle.PlayerActionPoints = _ap -= EffectiveCost(card);
 		if (card.Definition.id.ToString() == _freeCardId) _freeCardId = "";
-		await OnPassivePlaced(card, _deck, gate);
+		await OnPassivePlaced(card, _deck, gate, priorAp);
 		CancelSelection(false);
-		if (!_battle.IsFinished) _status.Text = "被动锦囊已背面设置到战门";
+		if (!_battle.IsFinished && _battle.Passives.Any(p => p.Card == card) && !card.FaceUp)
+			BattleHint = $"「{card.Definition.display_name}」已盖放在我方 {gate + 1} 号战门";
+		else if (!_battle.IsFinished) BattleHint = _status.Text;
 		RefreshAll();
 	}
 
-	private async Task OnPassivePlaced(CardInstance card, DeckState owner, int gate)
+	private async Task OnPassivePlaced(CardInstance card, DeckState owner, int gate, int priorAp)
 	{
 		var ai = owner == _aiDeck;
 		var ownSlots = ai ? _enemies : _allies;
 		var enemySlots = ai ? _allies : _enemies;
 		var opponent = ai ? _deck : _aiDeck;
-		var placement = new PassiveEventContext { EventKey = "ON_PLACED", SubjectCard = card, SubjectOwnerId = owner.OwnerId, SubjectSlotIndex = gate };
-		_battle.CurrentPassiveEvent = placement;
-		if (card.Definition.trigger_keys.Contains("ON_PLACED") && !_cardResolver.Resolve(CardContext(card, ai: ai), out var error) && error != "CANCELLED")
-			AddLog($"[color=ff6666]设置锦囊失败[/color] {error}");
 		AddLog($"[color=99bbff]战门[/color] {(ai ? "敌方" : "我方")}背面设置了被动锦囊（第 {gate + 1} 张）。");
+		// 揭穿发生在神器的即刻效果之前。只有刚放下且仍留在战门的这张牌能响应 ON_PLACED。
 		await TriggerPassive(enemySlots, opponent, "PASSIVE_SET", new()
 		{
 			EventKey = "PASSIVE_SET", SubjectCard = card, SubjectOwnerId = owner.OwnerId, SubjectSlotIndex = gate,
 		});
-		if (owner.Hand.Count == 0) await TriggerPassive(ownSlots, owner, "HAND_EMPTY", new() { EventKey = "HAND_EMPTY", SubjectOwnerId = owner.OwnerId });
-		if ((ai ? _battle.EnemyActionPoints : _ap) == 0) await CheckActionPointsZero(owner.OwnerId);
+		if (card.Definition.trigger_keys.Contains("ON_PLACED") && _battle.Passives.Any(p => p.Card == card))
+			await TriggerPassive(ownSlots, owner, "ON_PLACED", new()
+			{
+				EventKey = "ON_PLACED", SubjectCard = card, SubjectOwnerId = owner.OwnerId, SubjectSlotIndex = gate,
+			});
+		await CheckHandEmpty(owner);
+		await CheckActionPointsZero(owner.OwnerId, priorAp);
 		await CheckEnemyEmptySlots();
 		await MarkDefeated();
 	}
 	private void GainExp(UnitState u, int n) { u.Exp += n; AddLog($"[color=aaddff]经验[/color] {u.Name} 当前 EXP {u.Exp}；升星仅由升星牌触发。"); }
-	private async Task CheckActionPointsZero(string ownerId)
+	private async Task CheckActionPointsZero(string ownerId, int priorAp)
 	{
-		var (slots, deck) = ownerId == "player" ? (_enemies, _aiDeck) : (_allies, _deck);
-		await TriggerPassive(slots, deck, "ACTION_POINTS_ZERO", new PassiveEventContext { EventKey = "ACTION_POINTS_ZERO", SubjectOwnerId = ownerId });
+		var player = ownerId == "player";
+		if (priorAp <= 0 || _battle.IsFinished || (player ? _battle.PlayerActionPoints : _battle.EnemyActionPoints) != 0) return;
+		await TriggerPassive(player ? _allies : _enemies, player ? _deck : _aiDeck, "ACTION_POINTS_ZERO", new()
+		{
+			EventKey = "ACTION_POINTS_ZERO", SubjectOwnerId = ownerId,
+			MaximumActionPoints = Math.Max(priorAp, player ? _playerApPeak : _aiApPeak),
+		});
 	}
-	public void DrawOne() { if (_battle.IsFinished) return; if (_deck.Hand.Count >= DeckState.HandLimit) { _status.Text = $"手牌已满（上限 {DeckState.HandLimit} 张）"; return; } var result = _deck.Draw(); if (result.Count > 0) AudioManager.Instance?.PlaySfx(GameSfx.DrawCard); _status.Text = result.Count == 0 ? "没有可抽的牌" : $"抽到「{result[0].Definition.display_name}」"; RefreshAll(); }
+
+	private async Task CheckHandEmpty(DeckState owner)
+	{
+		if (_battle.IsFinished || owner.Hand.Count != 0) return;
+		await TriggerPassive(owner == _deck ? _allies : _enemies, owner, "HAND_EMPTY",
+			new() { EventKey = "HAND_EMPTY", SubjectOwnerId = owner.OwnerId });
+	}
+	public void DrawOne() { if (_battle.IsFinished) return; if (_deck.Hand.Count >= DeckState.HandLimit) { BattleHint = $"手牌已满（上限 {DeckState.HandLimit} 张）"; return; } var result = _deck.Draw(); if (result.Count > 0) AudioManager.Instance?.PlaySfx(GameSfx.DrawCard); BattleHint = result.Count == 0 ? "没有可抽的牌" : $"抽到「{result[0].Definition.display_name}」"; RefreshAll(); }
 	public bool RequiresHeroDeployment() => !_playerDeployedThisTurn && _heroBag.Count > 0 && _allies.Any(slot => slot.Unit?.Alive != true);
 	private bool RequiresAiHeroDeployment() => !_aiDeployedThisTurn && _aiHeroBag.Count > 0 && _enemies.Any(slot => slot.Unit?.Alive != true);
 
 	private async Task EndTurn()
 	{
-		if (RequiresHeroDeployment()) { _status.Text = "本回合必须先部署一名英雄；英雄牌为空或战场已满时才可跳过"; return; }
+		if (RequiresHeroDeployment()) { BattleHint = "本回合必须先部署一名英雄；英雄牌为空或战场已满时才可跳过"; return; }
 		CancelSelection(false);
 		AudioManager.Instance?.PlaySfx(GameSfx.NextRound);
 		await FinishTurn(_allies, _deck);
 		if (_battle.IsFinished) return;
 
-		_status.Text = "敌方回合，正在结算……";
-		await EnemyPhase();
+		BattleHint = "敌方回合，正在结算……";
+		_banner.SetEnemyPhase(true);
+		try { await EnemyPhase(); }
+		finally { if (IsInsideTree()) _banner.SetEnemyPhase(false); }
 		if (_battle.IsFinished) return;
 
+		TickFullRounds();
 		_battle.AdvanceTurn();
 		await MarkDefeated();
 		if (_battle.IsFinished) return;
@@ -1005,12 +1155,13 @@ public partial class TrainingArena : Control
 		}
 		_turn = _battle.Turn;
 		_deck.TickCooldowns();
-		_aiDeck.TickCooldowns();
+
 		_playerDeployedThisTurn = false;
 		_playerBattlePhaseSkipped = false;
 		ResetAttackFlags(_allies);
 		_battle.PlayerActionPoints = _ap = CalculateNextTurnActionPoints(_battle.PlayerZeroNextTurnActionPoints, _battle.PlayerNextTurnActionPointsOverride, _battle.PlayerNextTurnBonus, _rules.PlayerStartingAp);
 		_apMaximum = Math.Max(1, _ap == 0 ? _rules.PlayerStartingAp : _ap);
+		_playerApPeak = _ap;
 		_battle.PlayerZeroNextTurnActionPoints = false;
 		_battle.PlayerNextTurnActionPointsOverride = null;
 		_battle.PlayerNextTurnBonus = 0;
@@ -1022,6 +1173,7 @@ public partial class TrainingArena : Control
 			_battle.PlayerActionPoints++;
 			if (scout!.Star >= 5) scout.FreeSelfCards = 2;
 		}
+		_playerApPeak = _ap = _battle.PlayerActionPoints;
 		await RunTurnStartPassives(_allies, _deck, _enemies, _aiDeck);
 		if (_battle.IsFinished) return;
 		await DrawOpeningHand(_allies, _deck, _enemies, _aiDeck);
@@ -1033,10 +1185,10 @@ public partial class TrainingArena : Control
 			EventKey = "ENEMY_BATTLE_PHASE_STARTED", SubjectOwnerId = "player",
 		});
 		if (!_playerBattlePhaseSkipped) await TriggerPassive(_allies, _deck, "ALLY_BATTLE_PHASE_STARTED");
-		if (_ap == 0) await CheckActionPointsZero("player");
+
 		await MarkDefeated();
 		RefreshBattleTitle();
-		if (!_battle.IsFinished) _status.Text = _playerBattlePhaseSkipped ? "本回合战斗阶段被跳过，部署后可结束回合" : "新回合：行动点恢复，自动抽牌";
+		if (!_battle.IsFinished) BattleHint = _playerBattlePhaseSkipped ? "本回合战斗阶段被跳过，部署后可结束回合" : "新回合：行动点恢复，自动抽牌";
 		RefreshAll();
 	}
 
@@ -1077,6 +1229,8 @@ public partial class TrainingArena : Control
 	private async Task FinishTurn(List<UnitSlot> row, DeckState owner)
 	{
 		await TriggerPassive(row, owner, "ALLY_TURN_ENDED", new() { EventKey = "ALLY_TURN_ENDED", SubjectOwnerId = owner.OwnerId });
+		await ResolveChargedAttacks(row, owner == _aiDeck);
+		if (_battle.IsFinished) return;
 		TickOwnerEndStatuses(owner.OwnerId);
 		TickGrudge(row);
 		var discardProtected = _battle.PreventsDiscard(owner.OwnerId);
@@ -1086,11 +1240,13 @@ public partial class TrainingArena : Control
 		else _battle.EnemyActionPoints = 0;
 		await MarkDefeated();
 	}
-	private void CancelSelection(bool update = true) { _pendingHero = null; _pendingCard = null; _cardSelection = null; if (IsInstanceValid(_cardChoiceDialog)) _cardChoiceDialog.Hide(); _pendingCardTarget = _allyIndex = _enemyIndex = -1; _hand.SetSelected(-1); foreach (var card in _hand.GetChildren().OfType<CardTile>()) card.ClearActionPreview(); _rightSidebar.ShowCommanderOverview(); foreach (var s in _allies.Concat(_enemies)) s.ClearActionPreview(); if (update) _status.Text = "已取消选择"; RefreshSelection(); }
+	private void CancelSelection(bool update = true) { _pendingHero = null; _pendingCard = null; _cardSelection = null; if (IsInstanceValid(_cardChoiceDialog)) _cardChoiceDialog.Hide(); _pendingCardTarget = _allyIndex = _enemyIndex = -1; _hand.SetSelected(-1); ClearCardPreviews(); _rightSidebar.ShowCommanderOverview(); foreach (var s in _allies.Concat(_enemies)) s.ClearActionPreview(); if (update) BattleHint = "已取消选择"; RefreshSelection(); }
 
 	private async Task EnemyPhase()
 	{
+		_aiDeck.TickCooldowns();
 		_battle.EnemyActionPoints = CalculateNextTurnActionPoints(_battle.EnemyZeroNextTurnActionPoints, _battle.EnemyNextTurnActionPointsOverride, _battle.EnemyNextTurnBonus, _rules.EnemyStartingAp);
+		_aiApPeak = _battle.EnemyActionPoints;
 		_battle.EnemyZeroNextTurnActionPoints = false;
 		_battle.EnemyNextTurnActionPointsOverride = null;
 		_battle.EnemyNextTurnBonus = 0;
@@ -1116,7 +1272,7 @@ public partial class TrainingArena : Control
 			if (skipped) AddLog("[color=99bbff]被动锦囊[/color] 敌方战斗阶段被跳过。");
 			else
 			{
-				if (_battle.EnemyActionPoints == 0) await CheckActionPointsZero("ai");
+
 				var attacks = _rules.EnemyAttacks > 0 ? _rules.EnemyAttacks : _turn <= 4 ? 1 : 2;
 				for (var i = 0; i < attacks && await AiAttack(); i++) { }
 				for (var i = 0; i < _rules.EnemyCardsPerTurn && !_battle.IsFinished; i++) await AiUseCard();
@@ -1138,6 +1294,7 @@ public partial class TrainingArena : Control
 		_aiHeroBag.Remove(hero);
 		_battle.DecrementReserveHero("ai");
 		_aiDeployedThisTurn = true;
+		_cardNotices.Play(slot, BattleFeedback.Kind.Deploy, "登场");
 		await slot.PlayDeployAnimation();
 		AddLog($"[color=ff8888]AI免费部署[/color] {hero.Definition.display_name} 进入敌方 {slot.SlotIndex + 1} 号位。");
 	}
@@ -1145,7 +1302,7 @@ public partial class TrainingArena : Control
 	{
 		var bag = ai ? _aiHeroBag : _heroBag; var row = ai ? _enemies : _allies;
 		if ((ai ? _aiDeployedThisTurn : _playerDeployedThisTurn) || bag.Count == 0) return false; var slot = row.FirstOrDefault(s => s.Unit?.Alive != true); if (slot == null) return false;
-		var hero = bag[_battle.Random.Next(bag.Count)]; var unit = hero.Deploy(); unit.Star = 1; unit.RuntimeInts["temporary_rounds"] = 2; unit.RuntimeInts["temporary_release_star"] = sourceStar; slot.SetUnit(unit); _battle.SetSlotUnit(ai ? "ai" : "player", slot.SlotIndex, unit); bag.Remove(hero); _battle.DecrementReserveHero(ai ? "ai" : "player"); if (ai) _aiDeployedThisTurn = true; else _playerDeployedThisTurn = true; AddLog($"[color=ffd75a]天降神兵[/color] {unit.Name} 临时部署到 {slot.SlotIndex + 1} 号位。"); return true;
+		var hero = bag[_battle.Random.Next(bag.Count)]; var unit = hero.Deploy(); unit.Star = 1; unit.RuntimeInts["temporary_rounds"] = 2; unit.RuntimeInts["temporary_applied_round"] = _turn; unit.RuntimeInts["temporary_release_star"] = sourceStar; slot.SetUnit(unit); _battle.SetSlotUnit(ai ? "ai" : "player", slot.SlotIndex, unit); bag.Remove(hero); _battle.DecrementReserveHero(ai ? "ai" : "player"); if (ai) _aiDeployedThisTurn = true; else _playerDeployedThisTurn = true; AddLog($"[color=ffd75a]天降神兵[/color] {unit.Name} 临时部署到 {slot.SlotIndex + 1} 号位。"); return true;
 	}
 
 	private async Task<bool> AiAttack()
@@ -1185,15 +1342,20 @@ public partial class TrainingArena : Control
 			var gateIndex = _battle.NextPassiveGateIndex("ai");
 			if (!_battle.TryPlacePassive("ai", gateIndex, card)) return;
 			if (!_aiDeck.SetPassive(card)) { _battle.RemovePassive(card); return; }
+			var priorAp = _battle.EnemyActionPoints;
 			_battle.EnemyActionPoints -= AiEffectiveCost(card);
-			await OnPassivePlaced(card, _aiDeck, gateIndex);
+			await OnPassivePlaced(card, _aiDeck, gateIndex, priorAp);
 			return;
 		}
 
-		var allies = _enemies.Where(slot => slot.Unit is { Alive: true, CardTargetable: true }).Select(slot => slot.Unit!).ToList();
-		var enemies = _allies.Where(slot => slot.Unit is { Alive: true, CardTargetable: true }).Select(slot => slot.Unit!).ToList();
+		var allies = _enemies.Where(slot => CardApi.Eligible(slot.Unit)).Select(slot => slot.Unit!).ToList();
+		var enemies = _allies.Where(slot => CardApi.Eligible(slot.Unit)).Select(slot => slot.Unit!).ToList();
 		var source = allies.Count > 0 ? allies[_battle.Random.Next(allies.Count)] : null;
+		if (card.Definition.handler_key == "BACKLASH_CURSE")
+			source = allies.Where(u => EffectiveCardCost(card, "ai", _battle.EnemyActionPoints, u) <= _battle.EnemyActionPoints)
+				.MaxBy(u => u.Star);
 		if (card.Definition.handler_key == "HEAL_PERCENT") source = allies.MinBy(unit => (float)unit.Hp / unit.MaxHp);
+		if (card.Definition.handler_key == "GRAFT_BUFF") enemies.RemoveAll(u => ExpansionActiveEffects.TransferableBuffs(u).Count == 0);
 		var target = card.Definition.target_kind switch
 		{
 			CardDefinition.TargetKind.AllyHero => source,
@@ -1218,10 +1380,15 @@ public partial class TrainingArena : Control
 	private bool AiCardLegal(CardInstance card)
 	{
 		if (card.Definition.card_kind == CardDefinition.CardKind.Passive) return _battle.NextPassiveGateIndex("ai") >= 0;
-		var own = _enemies.Count(slot => slot.Unit?.Alive == true); var opposing = _allies.Count(slot => slot.Unit?.Alive == true);
+		var own = _enemies.Count(slot => CardApi.Eligible(slot.Unit));
+		var opposing = _allies.Count(slot => CardApi.Eligible(slot.Unit));
 		return card.Definition.handler_key switch
 		{
-			"HEAVENLY_REINFORCEMENT" => !_aiDeployedThisTurn && _aiHeroBag.Count > 0 && own < _enemies.Count,
+			"HEAVENLY_REINFORCEMENT" => !_aiDeployedThisTurn && _aiHeroBag.Count > 0 && own > 0 && _enemies.Any(s => s.Unit?.Alive != true),
+			"BACKLASH_CURSE" => _enemies.Any(s => CardApi.Eligible(s.Unit) &&
+				EffectiveCardCost(card, "ai", _battle.EnemyActionPoints, s.Unit) <= _battle.EnemyActionPoints),
+			"GRAFT_BUFF" => own > 0 && _allies.Any(s => CardApi.Eligible(s.Unit) && ExpansionActiveEffects.TransferableBuffs(s.Unit!).Count > 0),
+			"SELECT_FROM_PILES" => _aiDeck.DiscardPile.Count + _aiDeck.DrawPile.Count > 0,
 			"BREAKER" => own < opposing,
 			"BURN_BOOKS" => _aiDeck.DiscardPile.Count > 0 && opposing > 0,
 			"STEAL_DAYLIGHT" => _deck.DiscardPile.Count > 0,
@@ -1234,80 +1401,134 @@ public partial class TrainingArena : Control
 
 	private async Task<bool> TriggerPassive(IEnumerable<UnitSlot> slots, DeckState ownerDeck, string eventKey, PassiveEventContext? context = null)
 	{
+		if (_battle.IsFinished) return false;
 		var ownerId = ownerDeck.OwnerId;
+		var opponent = ownerDeck == _deck ? _aiDeck : _deck;
 		var current = context ?? new PassiveEventContext { EventKey = eventKey };
 		var previous = _battle.CurrentPassiveEvent;
 		_battle.CurrentPassiveEvent = current;
 		try
 		{
+			SynchronizeBattleState();
+			var opponentHandBefore = opponent.Hand.Count;
 			var cancelled = false;
+			var responded = false;
 			foreach (var placed in _battle.MatchingPassives(ownerId, eventKey).ToArray())
 			{
-				if (!_battle.Passives.Contains(placed) || !PassiveTriggerResolver.CanTrigger(placed, current, _battle)) continue;
+				// 前一张伏牌可能使目标复活、献祭后续伏牌或已占据空位，逐张重新确认。
+				if (!PassiveTriggerResolver.CanTrigger(placed, current, _battle)) continue;
 				var card = placed.Card;
-				if (!PassiveTriggerResolver.StaysInGate(card)) _battle.RemovePassive(card);
+				if (cancelled && card.Definition.handler_key == "SKIP_ENEMY_BATTLE_PHASE") continue;
+				if (card.Definition.handler_key == "REDIRECT_ATTACK" && RedirectTargets(slots, current).Length == 0) continue;
+				if (!PassiveTriggerResolver.StaysInGate(card, eventKey)) _battle.RemovePassive(card);
+				responded = true;
 				cancelled |= await ResolveTriggeredPassive(ownerDeck, card, current);
-				if (cancelled && eventKey is "BEFORE_ATTACK" or "BEFORE_DAMAGE" or "BEFORE_DRAW") break;
+				if (eventKey is "ENEMY_SLOT_EMPTY" or "HAND_EMPTY") break;
+				if (cancelled && eventKey is ("BEFORE_ATTACK" or "BEFORE_DAMAGE" or "BEFORE_DRAW")) break;
 			}
-			if (eventKey == "PASSIVE_SET" && current.SubjectCard != null && _battle.Passives.Any(placed => placed.Card == current.SubjectCard))
+			if (eventKey == "PASSIVE_SET")
 			{
-				var expose = ownerDeck.Hand.FirstOrDefault(card => card.Definition.handler_key == "COUNTER_PASSIVE_SET" && card.CanPlay);
-				if (expose != null && ownerDeck.SetPassive(expose)) await ResolveTriggeredPassive(ownerDeck, expose, current);
+				// 战门里的揭穿有优先权。目标已离场就不再花费手里的第二张。
+				var expose = ownerDeck.Hand.FirstOrDefault(c => c.Definition.handler_key == "COUNTER_PASSIVE_SET" && c.CanPlay);
+				var fromHand = expose != null && _battle.Passives.Any(p => p.OwnerId == opponent.OwnerId && p.Card == current.SubjectCard)
+					&& ownerDeck.SetPassive(expose);
+				if (fromHand) await ResolveTriggeredPassive(ownerDeck, expose!, current);
+				await ApplyInvalidatedPassives();
+				if (fromHand) await CheckHandEmpty(ownerDeck);
 			}
-			if (eventKey == "HAND_EMPTY" && ownerDeck.Hand.Count == 0)
+			// 正常翻开伏牌不消耗急救次数，抽牌被阻止时也不会立即从弃牌堆再次发动同一张牌。
+			if (eventKey == "HAND_EMPTY" && !responded && ownerDeck.Hand.Count == 0)
 			{
 				var emergency = ownerDeck.DrawPile.Concat(ownerDeck.DiscardPile).FirstOrDefault(card => card.Definition.handler_key == "EMERGENCY_DRAW" && !card.EmergencyUsed && card.CanPlay);
-				if (emergency != null)
+				if (emergency != null && _battle.RuntimeFlags.Add($"emergency_used:{ownerId}"))
 				{
 					ownerDeck.DrawPile.Remove(emergency);
 					ownerDeck.DiscardPile.Remove(emergency);
 					emergency.EmergencyUsed = true;
-					emergency.FaceUp = true;
-					if (_cardResolver.Resolve(CardContext(emergency, ai: ownerId == "ai"), out var error))
-					{
-						emergency.CooldownRemaining = Param(emergency.Definition, "emergency_cooldown", 3);
-						await Announce($"急救「{emergency.Definition.display_name}」自动发动");
-					}
-					else AddLog($"[color=ff6666]急救Lua错误[/color] {error}");
-					ownerDeck.DiscardPlaced(emergency);
+					await ResolveTriggeredPassive(ownerDeck, emergency, current, emergency: true);
+					emergency.CooldownRemaining = Param(emergency.Definition, "emergency_cooldown", 3);
 				}
 			}
-			ApplyInvalidatedPassives();
-			ApplyPendingSummons();
-			_ap = _battle.PlayerActionPoints;
+			if (opponentHandBefore > 0 && eventKey == "BEFORE_ATTACK") await CheckHandEmpty(opponent);
 			return cancelled;
 		}
-		finally { _battle.CurrentPassiveEvent = previous; }
+		finally
+		{
+			_battle.CurrentPassiveEvent = previous;
+			_ap = _battle.PlayerActionPoints;
+		}
 	}
 
-	private async Task<bool> ResolveTriggeredPassive(DeckState ownerDeck, CardInstance card, PassiveEventContext current)
+	private async Task<bool> ResolveTriggeredPassive(DeckState ownerDeck, CardInstance card, PassiveEventContext current, bool emergency = false)
 	{
 		var ownerId = ownerDeck.OwnerId;
 		var handler = card.Definition.handler_key;
 		var latchOnly = handler == "MIRROR_ILLUSION" || (handler == "DELAYED_FUSE" && card.RuntimeInts.GetValueOrDefault("latent", 2) > 1);
+		var name = card.Definition.display_name;
+		var reason = handler switch
+		{
+			"BLOOD_SACRIFICE" when ExpansionPassiveEffects.Sacrifices(_battle, ownerId, card).Length == 0 => "没有可献祭的伏牌",
+			"CHAIN_REACTION" when !_battle.Passives.Any(p => p.OwnerId == ownerId && PassiveTriggerResolver.CanChain(p.Card)) => "没有可连锁的伏牌",
+			"DRAGNET" when (ownerDeck == _deck ? _aiDeck : _deck).Hand.Count == 0 => "对方没有手牌，攻击继续",
+			_ => ""
+		};
+		if (reason.Length != 0)
+		{
+			await Announce($"「{name}」失效 · {reason}");
+			AddLog($"[color=ff99aa]伏牌失效[/color] 「{name}」{reason}。");
+			await ResolveMirrors(card, ownerId, false);
+			PassiveTriggerResolver.FinishLeaving(ownerDeck, card, resolved: false);
+			return false;
+		}
 		if (!latchOnly)
 		{
 			card.FaceUp = true;
 			await AnimateCard(card);
-			await Announce($"被动锦囊「{card.Definition.display_name}」发动");
-			await ChoosePassiveResponse(ownerDeck, handler, current);
+			await Announce(emergency ? $"急救「{name}」自动发动" : $"被动锦囊「{name}」发动");
+			await ChoosePassiveResponse(ownerDeck, card, current);
 		}
 		var exec = CardContext(card, current.SourceUnit, current.SubjectUnit, ai: ownerId == "ai");
-		if (!_cardResolver.Resolve(exec, out var error) && error != "CANCELLED") AddLog($"[color=ff6666]被动Lua错误[/color] {error}");
-		if (card.RuntimeFlags.Remove("chain_enhanced") && !latchOnly)
-			_cardResolver.Resolve(exec, out _);
-		if (!latchOnly) await ResolveMirrors(card, ownerId, exec);
-		if (!_battle.Passives.Any(item => item.Card == card))
+		var priorAp = ownerDeck == _deck ? _battle.EnemyActionPoints : _battle.PlayerActionPoints;
+		var before = CaptureEffects();
+		var resolved = _cardResolver.Resolve(exec, out var error) || error == "CANCELLED" && exec.Cancelled;
+		if (!resolved) AddLog($"[color=ff6666]伏牌结算失败[/color] 「{name}」{error}");
+		else if (!latchOnly)
 		{
-			if (card.IsTemporaryCopy || card.Definition.components.Lifecycle.OnResolve == CardLifecycleComponent.Exile) ownerDeck.Exile(card);
-			else { ApplyLeaveCooldown(card); ownerDeck.DiscardPlaced(card); }
+			if (PassiveTriggerResolver.ResolveChain(exec)) AddLog($"[color=ffcc88]连锁[/color] 「{name}」的效果额外结算一次。");
+			if (handler == "SUMMON_DELAYED_RABBIT") ApplyPendingSummons();
+			ShowEffects(card, before, PassiveResultText(exec, current));
+			AddLog($"[color=ff99aa]{(emergency ? "急救" : "被动锦囊")}[/color] {(ownerDeck == _deck ? "我方" : "敌方")}「{name}」已结算。");
 		}
-		if (!latchOnly) AddLog($"[color=ff99aa]被动锦囊[/color] 「{card.Definition.display_name}」从战门翻面并结算。");
-		return exec.Cancelled;
+		if (!latchOnly) await ResolveMirrors(card, ownerId, resolved);
+		if (!_battle.Passives.Any(item => item.Card == card)) PassiveTriggerResolver.FinishLeaving(ownerDeck, card, resolved);
+		if (handler == "ENERGY_SIPHON") await CheckActionPointsZero(exec.OpponentDeck.OwnerId, priorAp);
+		return resolved && exec.Cancelled;
 	}
 
-	private async Task ChoosePassiveResponse(DeckState owner, string handler, PassiveEventContext current)
+	private static string PassiveResultText(CardExecutionContext exec, PassiveEventContext current) => exec.Card.Definition.handler_key switch
 	{
+		"CANCEL_DAMAGE" or "SUBSTITUTION" => "本次伤害已阻止",
+		"COUNTER_PASSIVE_SET" => "对方新设置的伏牌失效",
+		"INCREASE_NEXT_COST" => "对方下一张主动锦囊费用 +1",
+		"CANCEL_DRAW" => "阻止本次抽牌",
+		"REDIRECT_ATTACK" => $"攻击目标改为 {current.RedirectSlot + 1} 号位",
+		"SKIP_ENEMY_BATTLE_PHASE" => "对方跳过本次战斗阶段",
+		"PREVENT_DISCARD" => "手牌受到弃置保护",
+		"GAMBLE_AP" => (exec.OwnerDeck.OwnerId == "player" ? exec.State.PlayerActionPoints : exec.State.EnemyActionPoints) > 0
+			? "行动点恢复至本回合上限" : "下回合初始行动点 -3",
+		"SUMMON_DELAYED_RABBIT" => $"兔子占据 {current.SubjectSlotIndex + 1} 号位",
+		"CHAIN_REACTION" => "另一张伏牌获得连锁强化",
+		"SOUL_CONTRACT" or "DRAGNET" when exec.Cancelled => "本次攻击已阻止",
+		_ => $"{exec.Card.Definition.display_name} 已结算"
+	};
+
+	private static UnitSlot[] RedirectTargets(IEnumerable<UnitSlot> slots, PassiveEventContext current) =>
+		slots.Where(s => s.SlotIndex != current.AttackTargetSlot && s.Unit is { Alive: true, CountsForOutcome: true }
+			&& current.AliveAllySlots.Contains(s.SlotIndex)).ToArray();
+
+	private async Task ChoosePassiveResponse(DeckState owner, CardInstance card, PassiveEventContext current)
+	{
+		var handler = card.Definition.handler_key;
 		if (handler == "SOUL_CONTRACT" && owner == _aiDeck && current.SourceUnit is { } attacker)
 		{
 			var life = (int)Math.Ceiling(attacker.Attack * .5);
@@ -1319,24 +1540,22 @@ public partial class TrainingArena : Control
 		{
 			current.DiscardForHardChoice = await AskBattleChoice("非暴力不合作", "弃置一张随机手牌，或让我方一名英雄本回合攻击降低。", "弃置手牌", "降低攻击");
 		}
-		if (handler == "REDIRECT_ATTACK" && owner == _deck)
+		if (handler == "REDIRECT_ATTACK")
 		{
-			var targets = current.AliveAllySlots.Where(index => index != current.AttackTargetSlot).ToArray();
-			if (targets.Length == 1) current.RedirectSlot = targets[0];
-			else if (targets.Length > 1)
-			{
-				var dialog = new AcceptDialog { Title = "背刺", DialogText = "选择替代本次攻击目标的友方英雄。", Exclusive = true };
-				var choices = new OptionButton();
-				foreach (var index in targets) choices.AddItem($"{index + 1} 号位 · {_allies[index].Unit!.Name}");
-				dialog.AddChild(choices);
-				var choice = new TaskCompletionSource<int>();
-				dialog.Confirmed += () => choice.TrySetResult(choices.Selected);
-				dialog.Canceled += () => choice.TrySetResult(0);
-				AddChild(dialog);
-				dialog.PopupCentered();
-				current.RedirectSlot = targets[Math.Max(0, await choice.Task)];
-				dialog.QueueFree();
-			}
+			var targets = RedirectTargets(owner == _deck ? _allies : _enemies, current);
+			var selected = owner == _deck && targets.Length > 1
+				? await AskPick("背刺 · 选择承受攻击的英雄", targets.Select(s => $"{s.SlotIndex + 1} 号位 · {s.Unit!.Name}").ToArray())
+				: 0;
+			current.RedirectSlot = targets[selected].SlotIndex;
+		}
+		if (handler == "BLOOD_SACRIFICE")
+		{
+			var candidates = ExpansionPassiveEffects.Sacrifices(_battle, owner.OwnerId, card);
+			var selected = owner == _deck && candidates.Length > 1
+				? await AskPick("血祭 · 选择献祭的伏牌", candidates.Select(c =>
+					$"战门 {_battle.Passives.First(p => p.Card == c).SlotIndex + 1} · {c.Definition.display_name}").ToArray())
+				: 0;
+			current.SacrificeCard = candidates[selected];
 		}
 	}
 
@@ -1347,27 +1566,36 @@ public partial class TrainingArena : Control
 		dialog.Confirmed += () => choice.TrySetResult(true);
 		dialog.Canceled += () => choice.TrySetResult(false);
 		AddChild(dialog);
+		AcademyStyle.Dialog(dialog);
 		dialog.PopupCentered();
 		var selected = await choice.Task;
 		dialog.QueueFree();
 		return selected;
 	}
-	private async Task ResolveMirrors(CardInstance subject, string subjectOwnerId, CardExecutionContext originalContext)
+	private async Task ResolveMirrors(CardInstance subject, string subjectOwnerId, bool resolved)
 	{
-		if (!ExpansionPassiveEffects.MirrorSafeHandlers.Contains(subject.Definition.handler_key)) return;
-		var mirrors = _battle.Passives.Where(p => p.OwnerId != subjectOwnerId && p.Card.Definition.handler_key == "MIRROR_ILLUSION" && p.Card.RuntimeStrings.GetValueOrDefault("mirror_instance") == subject.InstanceId).OrderBy(p => p.SlotIndex).ToList();
-		foreach (var placed in mirrors)
+		foreach (var placed in BoundMirrors(subject, subjectOwnerId))
 		{
-			_battle.RemovePassive(placed.Card); var deck = placed.OwnerId == "player" ? _deck : _aiDeck; var opponent = placed.OwnerId == "player" ? _aiDeck : _deck;
-			var mirrorContext = new CardExecutionContext { State = _battle, Card = placed.Card, OwnerDeck = deck, OpponentDeck = opponent, Source = originalContext.Target, Target = originalContext.Source, Log = AddLog };
-			ExpansionPassiveEffects.Resolve(mirrorContext, subject.Definition.handler_key); placed.Card.FaceUp = true; await AnimateCard(placed.Card); deck.DiscardPlaced(placed.Card); AddLog($"[color=ffcc88]镜像[/color] 「镜花水月」复制了「{subject.Definition.display_name}」的安全原子效果。");
+			if (resolved) { placed.Card.FaceUp = true; await AnimateCard(placed.Card); }
+			ApplyMirror(placed, subject, resolved);
 		}
 	}
 	private async Task CheckEnemyEmptySlots()
 	{
-		foreach (var slot in _enemies.Where(s => s.Unit?.Alive != true))
-			await TriggerPassive(_allies, _deck, "ENEMY_SLOT_EMPTY", new PassiveEventContext { EventKey = "ENEMY_SLOT_EMPTY", SubjectSlotIndex = slot.SlotIndex, SubjectOwnerId = "ai" });
-		ApplyPendingSummons();
+		// 先处理死亡响应。尚可能复活的单位不能被兔子覆盖。
+		foreach (var owner in new[] { _deck, _aiDeck })
+		{
+			var player = owner == _deck;
+			var row = player ? _enemies : _allies;
+			foreach (var slot in row.Where(s => s.Unit is null or { Alive: false, DeathHandled: true }).OrderBy(s => s.SlotIndex))
+			{
+				if (!_battle.MatchingPassives(owner.OwnerId, "ENEMY_SLOT_EMPTY").Any()) break;
+				await TriggerPassive(player ? _allies : _enemies, owner, "ENEMY_SLOT_EMPTY", new()
+				{
+					EventKey = "ENEMY_SLOT_EMPTY", SubjectSlotIndex = slot.SlotIndex, SubjectOwnerId = player ? "ai" : "player"
+				});
+			}
+		}
 	}
 	private void ApplyPendingSummons()
 	{
@@ -1378,16 +1606,26 @@ public partial class TrainingArena : Control
 		}
 		_battle.PendingSummons.Clear(); SynchronizeBattleState();
 	}
-	private void ApplyInvalidatedPassives()
+	private async Task ApplyInvalidatedPassives()
 	{
-		foreach (var (ownerId, slotIndex, card) in _battle.InvalidatedPassives) { var ownerDeck = ownerId == "player" ? _deck : _aiDeck; if (card.Definition.handler_key == "DYING_WISH") { var exec = CardContext(card, ai: ownerId == "ai"); ExpansionPassiveEffects.Resolve(exec, "DYING_WISH"); card.FaceUp = true; AddLog($"[color=ffcc88]遗愿[/color] 「{card.Definition.display_name}」离开战门前立即结算。"); } ApplyLeaveCooldown(card); ownerDeck.DiscardPlaced(card); AddLog($"[color=ff99aa]反制[/color] 敌方战门中的被动锦囊「{card.Definition.display_name}」被揭穿并失效。"); }
+		var invalidated = _battle.InvalidatedPassives.ToArray();
 		_battle.InvalidatedPassives.Clear();
+		foreach (var (ownerId, _, card) in invalidated)
+		{
+			var exec = CardContext(card, ai: ownerId == "ai");
+			var notice = $"{(ownerId == "ai" ? "敌方" : "我方")}「{card.Definition.display_name}」被揭穿";
+			await Announce(notice);
+			var before = CaptureEffects();
+			ExpansionPassiveEffects.OnInvalidated(exec);
+			PassiveTriggerResolver.FinishLeaving(exec.OwnerDeck, card, resolved: false);
+			if (card.Definition.handler_key is "DYING_WISH" or "DELAYED_FUSE")
+				ShowEffects(card, before, card.Definition.handler_key == "DYING_WISH" ? "遗言生效" : "引信反噬");
+			AddLog($"[color=ff99aa]反制[/color] {notice}。");
+		}
 	}
-	private static void ApplyLeaveCooldown(CardInstance card) { if (card.Definition.effect_params.TryGetValue("cooldown_on_leave", out Variant value) && value.VariantType == Variant.Type.Int) card.CooldownRemaining = value.AsInt32(); }
 
-	private async Task AnimateAttack(UnitSlot a, UnitSlot d) { _status.Text = $"{a.Unit!.Name} 锁定 {d.Unit!.Name}，准备结算……"; AudioManager.Instance?.PlayAttackFor(a.Unit.Type); await Task.WhenAll(a.PlayAttackPose(), d.PlayHitPose()); }
+	private async Task AnimateAttack(UnitSlot a, UnitSlot d) { BattleHint = $"{a.Unit!.Name} 锁定 {d.Unit!.Name}，准备结算……"; _cardNotices.Strike(a, d); AudioManager.Instance?.PlayAttackFor(a.Unit.Type); await Task.WhenAll(a.PlayAttackPose(), d.PlayHitPose()); }
 	private async Task Announce(string text) { var label = N<Label>("Announcement"); label.Text = text; label.Visible = true; label.Modulate = new(1.35f, 1.25f, .65f, 0); var t = CreateTween(); t.TweenProperty(label, "modulate:a", 1, .12); t.TweenInterval(.5); t.TweenProperty(label, "modulate:a", 0, .18); await ToSignal(t, Tween.SignalName.Finished); label.Visible = false; }
-	private async Task AnimateCard(CardInstance card) { AudioManager.Instance?.PlaySfx(GameSfx.PlayCard); var tile = _cardScene.Instantiate<CardTile>(); AddChild(tile); tile.Setup(card); tile.MouseFilter = MouseFilterEnum.Ignore; var v = GetViewportRect().Size; tile.Size = new(v.X * .12f, v.Y * .28f); tile.Position = new((v.X - tile.Size.X) / 2, v.Y * .32f); tile.Modulate = new(1.5f, 1.5f, 1.5f, 0); tile.Scale = new(.8f, .8f); tile.PivotOffset = tile.Size / 2; var t = CreateTween().SetParallel().SetTrans(Tween.TransitionType.Back).SetEase(Tween.EaseType.Out); t.TweenProperty(tile, "modulate", Colors.White, .18); t.TweenProperty(tile, "scale", Vector2.One, .25); await ToSignal(t, Tween.SignalName.Finished); await ToSignal(GetTree().CreateTimer(.22), SceneTreeTimer.SignalName.Timeout); tile.QueueFree(); }
 
 	private async Task MarkDefeated()
 	{
@@ -1399,6 +1637,7 @@ public partial class TrainingArena : Control
 			{
 				_battle.RuntimeFlags.Add("enemy_rallied");
 				boss.ShieldPoints += _rules.EnemyRallyShield;
+				_cardNotices.Play(heavy, BattleFeedback.Kind.Shield, $"护盾 +{_rules.EnemyRallyShield}");
 				heavy.Refresh();
 				AddLog($"[color=ff8877]敌方变化[/color] {boss.Name} 获得 {_rules.EnemyRallyShield} 点护盾。");
 			}
@@ -1412,7 +1651,11 @@ public partial class TrainingArena : Control
 		if (newlyDead.Any(item => item.Unit.Definition is HeroDefinition)) _bgm?.TriggerClimax();
 		
 		foreach (var s in _allies.Concat(_enemies))
-			if (s.Unit is { Alive: false }) s.Refresh();
+		{
+			if (s.Unit is not { Alive: false }) continue;
+			if (newlyDead.Any(item => item.Unit == s.Unit)) _cardNotices.Play(s, BattleFeedback.Kind.Defeat, "击破");
+			s.Refresh();
+		}
 		// 先发布死亡响应；复活与最终防线必须先于胜负判定。
 		foreach (var (deadUnit, side) in newlyDead.Where(item => item.Unit.TriggersHeroDeath))
 		{
@@ -1444,7 +1687,7 @@ public partial class TrainingArena : Control
 		else AudioManager.Instance?.StopMusic();
 		
 		AddLog($"[color=ffcc66]战斗结束[/color] {resultText}");
-		_status.Text = resultText;
+		BattleHint = resultText;
 		
 		DisableAllBattleControls();
 		var elapsed = TimeSpan.FromSeconds(BattleElapsedSeconds);
@@ -1509,55 +1752,112 @@ public partial class TrainingArena : Control
 		foreach (var slot in _allies.Concat(_enemies))
 			slot.SetInteractionEnabled(true);
 	}
-	private void ApplyLeaderBonus() { if (_leaderId == "hero_role_1") foreach (var s in _allies.Where(s => s.Unit != null)) { s.Unit!.MaxHp += 50; s.Unit.Hp += 50; s.Refresh(); } else if (_leaderId == "hero_role_3") AssignFreeCard(); AddLog("[color=ffee88]队长[/color] 第一名部署英雄成为队长，队长加成开始生效。"); }
+	private void ApplyLeaderBonus() { if (_leaderId == "hero_role_1") foreach (var s in _allies.Where(s => s.Unit != null)) { s.Unit!.MaxHp += GuardHpBonus; s.Unit.Hp += GuardHpBonus; s.Refresh(); } else if (_leaderId == "hero_role_3") AssignFreeCard(); AddLog("[color=ffee88]队长[/color] 第一名部署英雄成为队长，队长加成开始生效。"); }
 	private bool LeaderIsStarTwo() => _allies.Any(s => s.Unit is { Star: >= 2 } u && u.Id == _leaderId);
 	private void AssignFreeCard() { _freeCardId = ""; if (((_leaderId == "hero_role_3" && _leaderTurns > 0) || _allies.Any(s => s.Unit is { Id: "hero_role_3", Star: >= 2 })) && _deck.Hand.Count > 0) _freeCardId = _deck.Hand[_battle.Random.Next(_deck.Hand.Count)].Definition.id.ToString(); }
-	private int EffectiveCost(CardInstance c) => c.Definition.id.ToString() == _freeCardId ? 0 : EffectiveCardCost(c, "player", _ap);
-	private int EffectiveCardCost(CardInstance card, string ownerId, int availableAp)
+	private static bool IsScoutFree(CardInstance card, UnitState? source) =>
+		card.Definition.target_kind == CardDefinition.TargetKind.AllyHero && source is { Id: "hero_role_3", Star: >= 5, FreeSelfCards: > 0 };
+
+	private int EffectiveCost(CardInstance card) => EffectivePlayerCost(card,
+		_pendingCard == card && _allyIndex >= 0 ? _allies[_allyIndex].Unit : null);
+
+	private int EffectivePlayerCost(CardInstance card, UnitState? source) =>
+		(card.Definition.id.ToString() == _freeCardId && card.Definition.cost_mode is not ("VARIABLE_AP" or "ALL_CURRENT")) || IsScoutFree(card, source)
+			? 0 : EffectiveCardCost(card, "player", _ap, source);
+
+	private int EffectiveCardCost(CardInstance card, string ownerId, int availableAp, UnitState? source = null)
 	{
 		var baseCost = card.CurrentCost(availableAp, BattleState.DefaultActionPoints);
-		if (card.Definition.card_kind != CardDefinition.CardKind.Active || card.Definition.handler_key == "CHAIN_SCHEME" || card.Definition.cost_mode == "VARIABLE_AP" || baseCost <= 0) return baseCost;
-		return Math.Max(0, baseCost - _battle.RuntimeInts.GetValueOrDefault($"chain:{ownerId}"));
+		if (card.Definition.card_kind != CardDefinition.CardKind.Active || card.Definition.cost_mode is "VARIABLE_AP" or "ALL_CURRENT")
+			return baseCost;
+		if (card.Definition.handler_key == "BACKLASH_CURSE" && source?.Star >= 4 && card.RuntimeCostOverride < 0) baseCost++;
+		var discount = card.Definition.handler_key == "CHAIN_SCHEME" ? 0 : _battle.RuntimeInts.GetValueOrDefault($"chain:{ownerId}");
+		return Math.Max(0, baseCost + _battle.NextActiveCostIncrease(ownerId) - discount);
 	}
 	private void ConsumeChainDiscount(string ownerId, CardInstance card)
 	{
 		var key = $"chain:{ownerId}";
 		if (!_battle.RuntimeInts.ContainsKey(key) || card.Definition.card_kind != CardDefinition.CardKind.Active || card.Definition.handler_key == "CHAIN_SCHEME" || card.Definition.cost_mode == "VARIABLE_AP") return;
 		var undiscounted = card.CurrentCost(ownerId == "player" ? _ap : _battle.EnemyActionPoints, BattleState.DefaultActionPoints);
-		if (undiscounted <= 0) { (ownerId == "player" ? _deck : _aiDeck).Draw(1); }
+		if (undiscounted <= 0) DrawWithResponses(ownerId == "player" ? _deck : _aiDeck, 1);
 		_battle.RuntimeInts.Remove(key); _battle.RuntimeInts.Remove($"chain_keep:{ownerId}");
 	}
 	internal static int CalculateNextTurnActionPoints(bool forcedZero, int? actionPointsOverride, int bonus, int baseline = BattleState.DefaultActionPoints) => Math.Max(0, forcedZero ? 0 : (actionPointsOverride ?? baseline) + bonus);
 	private void OpenSkillDialog()
 	{
 		if (BattleInputLocked || _playerBattlePhaseSkipped) return;
-		if (_allyIndex < 0 || _allies[_allyIndex].Unit == null) { _status.Text = "请先选择我方英雄"; return; }
-		var u = _allies[_allyIndex].Unit!; if (u.Cooldown > 0) { _status.Text = $"技能冷却剩余 {u.Cooldown} 回合"; return; }
-		var list = N<VBoxContainer>("SkillList"); Clear(list); var d = (HeroDefinition)u.Definition; var texts = new List<string> { d.skill_1_text }; if (!string.IsNullOrEmpty(d.skill_2_text)) texts.Add(d.skill_2_text); for (var i = 0; i < texts.Count; i++) { var index = i; var b = new Button { Text = $"技能 {i + 1}\n{texts[i]}", SizeFlagsVertical = SizeFlags.ExpandFill }; b.Pressed += () => ExecuteSkill(index); list.AddChild(b); }
-		N<AcceptDialog>("SkillDialog").PopupCenteredRatio(.58f);
+		if (_allyIndex < 0 || _allies[_allyIndex].Unit == null) { BattleHint = "请先选择我方英雄"; return; }
+		var u = _allies[_allyIndex].Unit!; if (u.CeasefireTurns > 0) { BattleHint = "沉默期间无法使用技能"; return; } if (u.Cooldown > 0) { BattleHint = $"技能冷却剩余 {u.Cooldown} 回合"; return; }
+		var list = N<VBoxContainer>("SkillList");
+		Clear(list);
+		list.AddThemeConstantOverride("separation", 12);
+		var d = (HeroDefinition)u.Definition;
+		var texts = new List<string> { d.skill_1_text };
+		if (!string.IsNullOrEmpty(d.skill_2_text)) texts.Add(d.skill_2_text);
+		for (var i = 0; i < texts.Count; i++)
+		{
+			var index = i;
+			var button = new Button
+			{
+				Text = $"技能 {i + 1}\n{texts[i]}",
+				AutowrapMode = TextServer.AutowrapMode.WordSmart,
+				SizeFlagsHorizontal = SizeFlags.ExpandFill,
+				SizeFlagsVertical = SizeFlags.ExpandFill,
+				CustomMinimumSize = new Vector2(0, 96)
+			};
+			AcademyStyle.Button(button, compact: true);
+			button.Pressed += () => ExecuteSkill(index);
+			list.AddChild(button);
+		}
+		var width = Mathf.Clamp(Mathf.RoundToInt(GetViewportRect().Size.X * .46f), 480, 820);
+		N<AcceptDialog>("SkillDialog").PopupCenteredClamped(new Vector2I(width, 112 + texts.Count * 120), .9f);
 	}
 	private void ContextSkillRequested(UnitSlot slot)
 	{
 		if (BattleInputLocked || _playerBattlePhaseSkipped || slot.Unit?.Alive != true || slot.Side != "ally") return;
+		if (_pendingCard != null) CancelSelection(false);
 		var currentTarget = _allyIndex == slot.SlotIndex ? _enemyIndex : -1;
 		_allyIndex = slot.SlotIndex;
 		_enemyIndex = currentTarget;
 		RefreshSelection();
 		OpenSkillDialog();
 	}
-	public void ExecuteSkill(int skill)
+	public async void ExecuteSkill(int skill)
 	{
 		if (BattleInputLocked || _playerBattlePhaseSkipped || _allyIndex < 0 || _allies[_allyIndex].Unit is not { Alive: true, Cooldown: <= 0, CeasefireTurns: <= 0 }) return;
-		var u = _allies[_allyIndex].Unit!; var id = u.Id; if (id == "hero_role_4" && (_enemyIndex < 0 || _enemies[_enemyIndex].Unit == null)) { N<AcceptDialog>("SkillDialog").Hide(); _status.Text = "祭司技能需要先选择敌方目标"; return; }
-		if (id == "hero_role_1") u.TauntTurns = u.Star >= 5 ? 3 : 2; else if (id == "hero_role_2") u.SkillTurns = 2; else if (id == "hero_role_3") { var count = Math.Min(2, _aiDeck.Hand.Count); for (var i = 0; i < count; i++) _aiDeck.Discard(_aiDeck.Hand[0]); _ap = 0; } else if (id == "hero_role_4") { var target = _enemies[_enemyIndex].Unit!; if (skill == 0) { var down = Math.Min(2, target.Attack); target.Attack -= down; target.AttackRestore += down; target.DebuffTurns = 3; } else { u.LinkedEnemy = _enemyIndex; u.LinkTurns = 2; } u.Hp = Math.Min(u.MaxHp, u.Hp + Mathf.RoundToInt(u.Hp * (u.Star >= 5 ? .1f : .05f))); }
+		var u = _allies[_allyIndex].Unit!; var id = u.Id; if (id == "hero_role_4" && (_enemyIndex < 0 || _enemies[_enemyIndex].Unit == null)) { N<AcceptDialog>("SkillDialog").Hide(); BattleHint = "祭司技能需要先选择敌方目标"; return; }
+		var priorAp = _ap;
+		var enemyHand = _aiDeck.Hand.Count;
+		var before = CaptureEffects();
+		if (id == "hero_role_1") u.TauntTurns = u.Star >= 5 ? 3 : 2;
+		else if (id == "hero_role_2") u.SkillTurns = 2;
+		else if (id == "hero_role_3")
+		{
+			if (!_battle.PreventsDiscard("ai"))
+				foreach (var card in _aiDeck.Hand.Take(2).ToArray()) _aiDeck.Discard(card);
+			_battle.PlayerActionPoints = _ap = 0;
+		}
+		else if (id == "hero_role_4") { var target = _enemies[_enemyIndex].Unit!; if (skill == 0) { var down = Math.Min(2, target.Attack); target.Attack -= down; target.AttackRestore += down; target.DebuffTurns = 3; } else { u.LinkedEnemy = _enemyIndex; u.LinkTurns = 2; } u.Hp = Math.Min(u.MaxHp, u.Hp + Mathf.RoundToInt(u.Hp * (u.Star >= 5 ? .1f : .05f))); }
 		var d = (HeroDefinition)u.Definition; u.Cooldown = Math.Max(0, d.skill_cooldown - (u.Star >= 2 && id == "hero_role_4" ? 1 : 0) - (_leaderId == "hero_role_4" && _leaderTurns > 0 ? 1 : 0)); AddLog($"[color=99ddff]技能[/color] {u.Name} 使用技能 {skill + 1}。"); N<AcceptDialog>("SkillDialog").Hide(); RefreshAll();
-		_ = _allies[_allyIndex].PlaySkillPose();
+		DisplayEffectChanges(before);
+		_ = PresentPose(_allies[_allyIndex].PlaySkillPose());
+		if (id == "hero_role_3")
+			await RunBattleAction(async () =>
+			{
+				if (enemyHand > 0) await CheckHandEmpty(_aiDeck);
+				await CheckActionPointsZero("player", priorAp);
+				RefreshAll();
+			});
 	}
 
-	private static void TickGrudge(IEnumerable<UnitSlot> slots) { foreach (var unit in slots.Where(slot => slot.Unit != null).Select(slot => slot.Unit!)) { if (unit.GrudgeStacks <= 0) continue; unit.GrudgeStacks--; unit.Attack += unit.GrudgeAttackPenaltyPerStack; if (unit.GrudgeStacks == 0) unit.GrudgeAttackPenaltyPerStack = 0; } }
+	private static void TickGrudge(IEnumerable<UnitSlot> slots)
+	{
+		foreach (var slot in slots) if (slot.Unit is { } unit) CardApi.TickGrudge(unit);
+	}
 	private void TickStatuses() { if (_leaderTurns > 0) _leaderTurns--; foreach (var s in _allies.Where(s => s.Unit != null)) { var u = s.Unit!; u.Cooldown = Math.Max(0, u.Cooldown - 1); u.SkillTurns = Math.Max(0, u.SkillTurns - 1); u.TauntTurns = Math.Max(0, u.TauntTurns - 1); u.CeasefireTurns = Math.Max(0, u.CeasefireTurns - 1); if (u.LinkTurns > 0) { if (u.LinkedEnemy >= 0 && _enemies[u.LinkedEnemy].Unit != null) { u.Attack = Math.Max(0, u.Attack - 1); _enemies[u.LinkedEnemy].Unit!.Attack = Math.Max(0, _enemies[u.LinkedEnemy].Unit!.Attack - 1); } u.LinkTurns--; } } foreach (var s in _enemies.Where(s => s.Unit != null)) { var u = s.Unit!; u.CeasefireTurns = Math.Max(0, u.CeasefireTurns - 1); if (u.DebuffTurns > 0 && --u.DebuffTurns == 0) { u.Attack += u.AttackRestore; u.AttackRestore = 0; } } }
 	private async Task TickOwnerStartStatuses(string ownerId)
 	{
+		var before = CaptureEffects();
 		var row = ownerId == "player" ? _allies : _enemies;
 		var fatigue = _rules.FatigueFromRound > 0 && _turn >= _rules.FatigueFromRound ? (_turn - _rules.FatigueFromRound + 1) * 3 : 0;
 		if (fatigue > 0)
@@ -1565,11 +1865,11 @@ public partial class TrainingArena : Control
 		foreach (var slot in row.Where(s => s.Unit?.Alive == true))
 		{
 			var unit = slot.Unit!; var marks = unit.RuntimeInts.GetValueOrDefault("flame_marks");
-			if (marks > 0) DamageResolution.Apply(new(null, unit, null, marks * 3, "STATUS"), marks * 3);
+			if (marks > 0) ApplyCardDamage(new(null, unit, null, marks * 3, "STATUS"), marks * 3);
 			if (fatigue > 0 && unit.Alive && unit.CountsForOutcome)
 				DamageResolution.Apply(new(null, unit, null, fatigue, "FATIGUE", BypassShield: true), fatigue);
-			if (unit.RuntimeInts.TryGetValue("cicada_rounds", out var rounds) && rounds > 0 && --rounds == 0) { unit.RuntimeInts.Remove("cicada_rounds"); unit.RuntimeInts.Remove("cicada_heal_pct"); } else if (rounds > 0) unit.RuntimeInts["cicada_rounds"] = rounds;
 		}
+		DisplayEffectChanges(before);
 		await MarkDefeated();
 	}
 	private void TickOwnerEndStatuses(string ownerId)
@@ -1586,33 +1886,37 @@ public partial class TrainingArena : Control
 		{
 			var unit = slot.Unit!;
 			if (unit.RuntimeInts.Remove("coercion_attack_loss", out var loss)) unit.Attack += loss;
-			if (unit.RuntimeFlags.Remove("rest_no_attack")) unit.CanAttack = true;
+			unit.RuntimeFlags.Remove("rest_no_attack");
+			CardApi.EndOwnTurnBuffs(unit);
 			if (unit.RuntimeFlags.Remove("stealth")) { unit.Attack = Math.Max(0, unit.Attack - unit.RuntimeInts.GetValueOrDefault("stealth_bonus")); unit.RuntimeInts.Remove("stealth_bonus"); }
-			if (unit.RuntimeInts.TryGetValue("charge_stacks", out var charge) && --charge <= 0) { unit.RuntimeInts.Remove("charge_stacks"); unit.Attack = Math.Max(0, unit.Attack - unit.RuntimeInts.GetValueOrDefault("charge_bonus")); unit.RuntimeInts.Remove("charge_bonus"); unit.ExtraAttacksRemaining++; } else if (charge > 0) unit.RuntimeInts["charge_stacks"] = charge;
-			if (unit.RuntimeInts.TryGetValue("breaker_bonus", out var breaker) && unit.RuntimeInts.GetValueOrDefault("breaker_rounds") <= 0) { unit.Attack = Math.Max(0, unit.Attack - breaker); unit.RuntimeInts.Remove("breaker_bonus"); unit.RuntimeInts.Remove("breaker_rounds"); } else if (unit.RuntimeInts.TryGetValue("breaker_rounds", out var breakerRounds) && --breakerRounds <= 0) { unit.Attack = Math.Max(0, unit.Attack - breaker); unit.RuntimeInts.Remove("breaker_bonus"); unit.RuntimeInts.Remove("breaker_rounds"); } else if (breakerRounds > 0) unit.RuntimeInts["breaker_rounds"] = breakerRounds;
+
+			if (unit.RuntimeInts.GetValueOrDefault("breaker_rounds") == 0) EndBreaker(unit);
 			if (unit.RuntimeInts.TryGetValue("final_defense_turns", out var finalTurns) && --finalTurns <= 0) { unit.Attack = Math.Max(0, unit.Attack - unit.RuntimeInts.GetValueOrDefault("final_defense_bonus")); unit.RuntimeInts.Remove("final_defense_bonus"); unit.RuntimeInts.Remove("final_defense_turns"); unit.RuntimeFlags.Remove("retaliation_immune"); } else if (finalTurns > 0) unit.RuntimeInts["final_defense_turns"] = finalTurns;
-			if (unit.RuntimeInts.TryGetValue("temporary_rounds", out var temporary) && --temporary <= 0) { var releaseStar = unit.RuntimeInts.GetValueOrDefault("temporary_release_star"); if (releaseStar >= 4) { unit.Star = releaseStar >= 5 ? 1 : 0; unit.RuntimeInts.Remove("temporary_rounds"); unit.RuntimeInts.Remove("temporary_release_star"); } else { slot.SetUnit(null); _battle.SetSlotUnit(ownerId, slot.SlotIndex, null); } } else if (temporary > 0) unit.RuntimeInts["temporary_rounds"] = temporary;
+
 		}
 		SynchronizeBattleState();
 	}
 	public void RefreshAll()
 	{
+		SynchronizeBattleState();
+		_playerApPeak = Math.Max(_playerApPeak, _ap);
 		_apMaximum = Math.Max(_apMaximum, _ap);
 		if (_allies.Count(s => s.Unit is { Alive: true }) + _enemies.Count(s => s.Unit is { Alive: true }) >= 10) _bgm?.ActivateLayer();
 		_turnControl.SetActionPoints(_ap, _apMaximum, _ap <= 0 || !HasObviousLegalAction());
-		UpdatePile("HeroBag", "英雄牌库", _heroBag.Count);
+		RefreshHeroList();
+		foreach (var slot in _allies.Concat(_enemies)) slot.Refresh();
 		UpdatePile("DrawPile", "抽牌堆", _deck.DrawPile.Count);
 		UpdatePile("DiscardPile", "弃牌堆", _deck.DiscardPile.Count);
 		UpdatePile("CatalogButton", "本场锦囊总览", ResolveSelectedDeck().Count);
 		N<Button>("EndTurnButton").TooltipText = RequiresHeroDeployment() ? "本回合必须先部署一名英雄" : "结束当前回合";
 		_passiveGate.SetCards(_battle.Passives);
-		Clear(_hand); foreach (var card in _deck.Hand) { var tile = _cardScene.Instantiate<CardTile>(); _hand.AddChild(tile); tile.Setup(card); tile.CardChosen += ChooseCard; _hand.RegisterCard(tile); }
+		Clear(_hand); foreach (var card in _deck.Hand) { var tile = _cardScene.Instantiate<CardTile>(); _hand.AddChild(tile); tile.Setup(card); tile.SetBattleCost(EffectiveCost(card)); tile.CardChosen += ChooseCard; _hand.RegisterCard(tile); }
 		_hand.CallDeferred(HandFan.MethodName.ArrangeCards, false); RefreshEnemyHand(); RefreshSelection(); if (_battle.IsFinished) DisableAllBattleControls();
 	}
 	private void UpdatePile(string node, string label, int count)
 	{
 		var button = N<Button>(node);
-		button.Text = count.ToString();
+		button.Text = $"{(node == "CatalogButton" ? "锦囊" : label)}   {count}";
 		button.TooltipText = $"{label} · {count}";
 	}
 	private bool HasObviousLegalAction()
@@ -1624,9 +1928,40 @@ public partial class TrainingArena : Control
 		if (_deck.Hand.Any(card => EffectiveCost(card) <= _ap)) return true;
 		return _allies.Any(slot => slot.Unit is { Alive: true, Cooldown: <= 0 });
 	}
-	private void RefreshEnemyHand() { var row = N<HBoxContainer>("EnemyHand"); Clear(row); foreach (var card in _aiDeck.Hand) { var tile = _cardScene.Instantiate<CardTile>(); row.AddChild(tile); tile.Setup(card, true, true); tile.CustomMinimumSize = new(20, 32); tile.MouseFilter = MouseFilterEnum.Ignore; } }
+	private void RefreshEnemyHand()
+	{
+		var row = N<HBoxContainer>("EnemyHand");
+		Clear(row);
+		row.CustomMinimumSize = new(0, _aiDeck.Hand.Count == 0 ? 0 : 48);
+		row.GetParent().GetNode<Label>("EnemyCommander").Text = $"敌方手牌    {_aiDeck.Hand.Count}";
+		foreach (var card in _aiDeck.Hand)
+		{
+			var tile = _cardScene.Instantiate<CardTile>();
+			row.AddChild(tile);
+			tile.Setup(card, true, true);
+			tile.CustomMinimumSize = new(20, 32);
+			tile.MouseFilter = MouseFilterEnum.Ignore;
+		}
+	}
 	private static void Clear(Node node) { foreach (var child in node.GetChildren()) { node.RemoveChild(child); child.QueueFree(); } }
-	private void RefreshSelection() { for (var i = 0; i < _allies.Count; i++) { _allies[i].SetSelected(i == _allyIndex); _allies[i].SetPlacementHint(_pendingHero != null && !_playerDeployedThisTurn); } for (var i = 0; i < _enemies.Count; i++) _enemies[i].SetSelected(i == _enemyIndex); }
+	private void RefreshSelection()
+	{
+		var preview = _playerDeployedThisTurn ? null : _pendingHero;
+		var bonus = preview == null ? 0 : DeploymentHpBonus(preview);
+		RefreshBookmark();
+		RefreshBattleInfo();
+		for (var i = 0; i < _allies.Count; i++)
+		{
+			_allies[i].SetSelected(i == _allyIndex);
+			_allies[i].SetPlacementHint(preview, bonus);
+		}
+		for (var i = 0; i < _enemies.Count; i++) _enemies[i].SetSelected(i == _enemyIndex);
+		foreach (var button in N<GridContainer>("HeroList").GetChildren().OfType<HeroReserveButton>())
+		{
+			button.SetSelected(button.Hero == preview);
+			button.Modulate = preview != null && button.Hero != preview ? new Color(.72f,.77f,.82f) : Colors.White;
+		}
+	}
 	private void ShowPile(string title, IEnumerable<CardInstance> cards) { PopulatePile(title, cards.ToList()); N<AcceptDialog>("PileDialog").PopupCenteredRatio(.65f); }
 	private void ShowCatalog() { PopulatePile("本场锦囊牌组", ResolveSelectedDeck().Select(c => new CardInstance(c, "catalog")).ToList()); N<AcceptDialog>("PileDialog").PopupCenteredRatio(.72f); }
 	private void PopulatePile(string title, List<CardInstance> cards) { var dialog = N<AcceptDialog>("PileDialog"); dialog.Title = $"{title}（{cards.Count}）"; var grid = N<GridContainer>("PileCards"); Clear(grid); foreach (var c in cards) { var tile = _cardScene.Instantiate<CardTile>(); grid.AddChild(tile); tile.Setup(c); tile.CustomMinimumSize = CardTile.NativeSize; tile.CardChosen += ShowCardDetail; } }
@@ -1638,10 +1973,11 @@ public partial class TrainingArena : Control
 		var target = card.Definition.target_kind;
 		var validSide = slot.Side == "enemy"
 			? target is CardDefinition.TargetKind.Enemy or CardDefinition.TargetKind.AnyUnit or CardDefinition.TargetKind.AllyEnemyPair
-			: target is not CardDefinition.TargetKind.Enemy and not CardDefinition.TargetKind.None;
-		if (!validSide) { _status.Text = "该位置不是此锦囊的合法目标"; return; }
+			: RequiresUnitTarget(card.Definition) && target != CardDefinition.TargetKind.Enemy;
+		if (!validSide) { BattleHint = "该位置不是此锦囊的合法目标"; return; }
 		ChooseCard(card);
 		await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+		if (_pendingCard != card) return;
 		slot.Activate();
 		await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 		if (_pendingCard == card && _pendingCardTarget == slot.SlotIndex) slot.Activate();
@@ -1652,11 +1988,11 @@ public partial class TrainingArena : Control
 		// 传递所有卡牌定义给 Reload，使其在替换前验证所有脚本。
 		_cardResolver.ReloadLua(content.cards);
 		var errors = new List<string>(); foreach (var card in content.cards) if (!_cardResolver.ValidateLua(card.lua_script, out var error)) errors.Add($"{card.display_name}：{error}");
-		if (errors.Count == 0) { _status.Text = $"{CardCatalog.V2ExpectedCount}张卡牌Lua脚本已重新加载并通过校验"; AddLog($"[color=77ee99]Lua热重载[/color] {CardCatalog.V2ExpectedCount}张卡牌脚本校验通过。"); }
-		else { _status.Text = $"Lua热重载失败：{errors.Count}张脚本错误"; AddLog($"[color=ff6666]Lua热重载失败[/color]\n{string.Join("\n", errors)}"); }
+		if (errors.Count == 0) { BattleHint = $"{CardCatalog.V2ExpectedCount}张卡牌Lua脚本已重新加载并通过校验"; AddLog($"[color=77ee99]Lua热重载[/color] {CardCatalog.V2ExpectedCount}张卡牌脚本校验通过。"); }
+		else { BattleHint = $"Lua热重载失败：{errors.Count}张脚本错误"; AddLog($"[color=ff6666]Lua热重载失败[/color]\n{string.Join("\n", errors)}"); }
 	}
 	private static string HeroIdentity(HeroDefinition h) => h.display_name.Trim() == h.character_number.ToString() ? h.character_number.ToString() : $"{h.character_number} · {h.display_name}";
-	private void TestModeToggled(bool enabled) { N<Button>("OpenTestEditor").Disabled = !enabled; _status.Text = enabled ? "测试模式已开启：可修改本次运行数值" : "正常模式"; }
+	private void TestModeToggled(bool enabled) { N<Button>("OpenTestEditor").Disabled = !enabled; BattleHint = enabled ? "测试模式已开启：可修改本次运行数值" : "正常模式"; }
 	private void OpenTestEditor() { if (!N<CheckButton>("TestMode").ButtonPressed) return; var c = N<OptionButton>("Category"); c.Clear(); foreach (var s in new[] { "我方场上英雄", "敌方场上英雄", "英雄资源", "锦囊资源", "怪物资源" }) c.AddItem(s); LoadTestCategory(0); N<AcceptDialog>("TestEditorDialog").PopupCenteredRatio(.58f); }
 	private void LoadTestCategory(int category) { _testTargets.Clear(); var target = N<OptionButton>("Target"); target.Clear(); if (category is 0 or 1) { var slots = category == 0 ? _allies : _enemies; foreach (var s in slots.Where(s => s.Unit != null)) AddTest($"{s.SlotIndex + 1}号位：{s.Unit!.Name}", "unit", s.Unit, s); } else if (category == 2) foreach (var h in content.heroes) AddTest(HeroEditorIdentity(h), "hero", h); else if (category == 3) foreach (var c in content.cards) AddTest(c.display_name, "card", c); else foreach (var m in content.monsters) AddTest(m.display_name, "monster", m); if (_testTargets.Count > 0) LoadTestTarget(0); }
 	private void AddTest(string label, string kind, object target, UnitSlot? slot = null) { N<OptionButton>("Target").AddItem(label); _testTargets.Add((kind, target, slot)); }

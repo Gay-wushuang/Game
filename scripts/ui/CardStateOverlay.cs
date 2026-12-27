@@ -3,12 +3,6 @@ using Godot;
 // Presentation only: does not change whether a card can be played.
 public partial class CardStateOverlay : Control
 {
-    private readonly StyleBoxTexture _edge = new()
-    {
-        Texture = GD.Load<Texture2D>("res://assets/art/ui/academy/button_hover.png"),
-        DrawCenter = false,
-        TextureMarginLeft = 13, TextureMarginRight = 13, TextureMarginTop = 8, TextureMarginBottom = 8
-    };
     private bool _hovered;
     private bool _selected;
     private bool _disabled;
@@ -30,13 +24,19 @@ public partial class CardStateOverlay : Control
         var bounds = new Rect2(Vector2.Zero, Size);
         if (_disabled)
         {
-            DrawRect(bounds, new Color(.04f, .07f, .1f, .58f));
+            DrawRect(bounds, new Color(AcademyStyle.Ink, .58f));
             return;
         }
         if (!_selected && !_hovered) return;
-        _edge.ModulateColor = _selected ? new Color(1.8f, 1.35f, .48f) : Colors.White;
-        DrawStyleBox(_edge, bounds);
-        if (_selected)
-            DrawTextureRect(AcademyArt.Icon("merit"), new Rect2(6, 153, 38, 38), false);
+        // One selection language for poster and fallback cards. Use the right
+        // edge for the check so AP, card name and rarity remain unobstructed.
+        var accent = _selected ? AcademyStyle.Gold : AcademyStyle.Paper;
+        DrawRect(bounds.Grow(-2), accent, false, _selected ? 4 : 2);
+        if (!_selected) return;
+        var edge = new Vector2(Size.X, Size.Y * .63f);
+        DrawColoredPolygon([edge + new Vector2(-26,0), edge, edge + new Vector2(0,24),
+            edge + new Vector2(-31,24)], AcademyStyle.Ink);
+        DrawPolyline([edge + new Vector2(-22,12), edge + new Vector2(-17,17),
+            edge + new Vector2(-7,6)], accent, 4, true);
     }
 }

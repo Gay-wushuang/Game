@@ -16,7 +16,7 @@ public partial class PrepareUi : Control
     private ScrollContainer _scroll = null!;
     private Label _deckCount = null!;
     private Label _validation = null!;
-    private Label _detail = null!;
+    private RichTextLabel _detail = null!;
     private Button _start = null!;
     private LineEdit? _name;
     private DeckPreset? _editing;
@@ -97,7 +97,15 @@ public partial class PrepareUi : Control
             _validation.AutowrapMode = TextServer.AutowrapMode.WordSmart;
             _validation.Show();
         }
-        _detail = PeripheralLayout.Label("选择卡牌查看效果。", 20, new Color(.85f, .86f, .91f));
+        _detail = new RichTextLabel {
+            Name = "ReferenceDetail", Text = "选择卡牌查看效果。", BbcodeEnabled = true,
+            SizeFlagsVertical = SizeFlags.ExpandFill, AutowrapMode = TextServer.AutowrapMode.WordSmart
+        };
+        _detail.AddThemeFontSizeOverride("normal_font_size", 19);
+        _detail.AddThemeFontSizeOverride("bold_font_size", 19);
+        _detail.AddThemeConstantOverride("line_separation", 3);
+        _detail.AddThemeConstantOverride("paragraph_separation", 5);
+        _detail.AddThemeColorOverride("default_color", new Color("f2eee3"));
         sidebar.AddChild(_detail);
 
         var browser = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
@@ -107,6 +115,7 @@ public partial class PrepareUi : Control
         tabs.AddThemeConstantOverride("separation", 10);
         browser.AddChild(tabs);
         var categoryButtons = new Button[] { GetNode<Button>("%PrevButton"), new() { Name = "ActiveTab" }, GetNode<Button>("%NextButton") };
+        var tabsGroup = new ButtonGroup();
         for (var i = 0; i < categoryButtons.Length; i++)
         {
             var category = i;
@@ -114,11 +123,21 @@ public partial class PrepareUi : Control
             if (button.GetParent() == null) tabs.AddChild(button);
             else button.Reparent(tabs, false);
             button.Text = CategoryNames[category];
+            button.ToggleMode = true;
+            button.ButtonGroup = tabsGroup;
+            button.SetPressedNoSignal(category == _category);
             button.SizeFlagsHorizontal = SizeFlags.ExpandFill;
             button.CustomMinimumSize = new Vector2(0, 48);
             button.FocusMode = FocusModeEnum.All;
             PeripheralLayout.StyleButton(button);
-            button.Pressed += () => { _category = category; RefreshCards(); };
+            button.Pressed += () =>
+            {
+                button.ButtonPressed = true;
+                if (_category == category) return;
+                _category = category;
+                _detail.Text = category == 0 ? "选择英雄查看技能和成长。" : "选择卡牌查看效果。";
+                RefreshCards();
+            };
             button.Show();
         }
         _deckCount.Reparent(browser, false);
@@ -138,7 +157,7 @@ public partial class PrepareUi : Control
         _start.CustomMinimumSize = new Vector2(260, 64);
         _start.SizeFlagsHorizontal = SizeFlags.ShrinkEnd;
         _start.FocusMode = FocusModeEnum.All;
-        PeripheralLayout.StyleButton(_start);
+        AcademyStyle.Button(_start, primary: true);
         _start.Pressed += OnStartPressed;
         _start.Show();
     }
@@ -147,7 +166,8 @@ public partial class PrepareUi : Control
     {
         var gap = _grid.GetThemeConstant("h_separation");
         var width = _scroll.Size.X - _scroll.GetVScrollBar().GetCombinedMinimumSize().X;
-        _grid.Columns = Math.Max(1, Mathf.FloorToInt((width + gap) / (CardTile.NativeSize.X + gap)));
+        var minWidth = _category == 0 ? 490f : CardTile.NativeSize.X;
+        _grid.Columns = Math.Max(1, Mathf.FloorToInt((width + gap) / (minWidth + gap)));
     }
 
     private void SetSelectedDeck(DeckPreset preset)
@@ -160,20 +180,19 @@ public partial class PrepareUi : Control
     private void RefreshCards()
     {
         foreach (var child in _grid.GetChildren()) { _grid.RemoveChild(child); child.QueueFree(); }
+        FitCardColumns();
+        _grid.SizeFlagsVertical = _category == 0 ? SizeFlags.ExpandFill : SizeFlags.Fill;
         if (_category == 0)
         {
+            var group = new ButtonGroup();
             foreach (var definition in _heroes)
             {
-                var hero = new HeroCardInstance(definition);
                 var tile = PeripheralLayout.Button($"Hero{definition.character_number}",
-                    $"{definition.display_name}\n{definition.TypeName()}\n\n生命 {hero.State.MaxHp}\n攻击 {hero.State.Attack}",
-                    () => _detail.Text = $"{definition.display_name} · {definition.TypeName()}\n\n{definition.description}\n{definition.passive_text}\n{definition.skill_1_text}\n{definition.skill_2_text}");
-                tile.CustomMinimumSize = CardTile.NativeSize;
-                tile.Icon = definition.idle_artwork ?? definition.artwork;
-                tile.IconAlignment = HorizontalAlignment.Center;
-                tile.VerticalIconAlignment = VerticalAlignment.Top;
-                tile.ExpandIcon = true;
-                tile.AddThemeFontSizeOverride("font_size", 18);
+                    "",
+                    () => ShowReference(definition.display_name, BattleReadout.Hero(definition)));
+                tile.ToggleMode = true;
+                tile.ButtonGroup = group;
+                HeroRosterCard.Populate(tile, new HeroCardInstance(definition));
                 _grid.AddChild(tile);
             }
         }
@@ -191,19 +210,24 @@ public partial class PrepareUi : Control
             ApplySelectionStyle(tile, _selected.Contains(id));
             if (!owned)
             {
-                tile.Modulate = new Color(.64f, .66f, .73f);
+                tile.GetChild<CardVisual>(0).SetArtworkTint(new Color(.64f, .66f, .73f));
                 tile.TooltipText = $"未招募 · {PlayerProgress.CardPrice(definition)} 点学院补给\n{definition.rules_text}";
             }
-            tile.CardChosen += _ => { ShowDetail(definition); if (_editing != null) ToggleCard(definition, tile); };
-            tile.DetailRequested += _ => ShowDetail(definition);
+            tile.CardChosen += _ => { ShowDetail(card); if (_editing != null) ToggleCard(definition, tile); };
+            tile.DetailRequested += _ => ShowDetail(card);
         }
         _scroll.SetDeferred(ScrollContainer.PropertyName.ScrollVertical, 0); UpdateCount();
     }
-    private void ShowDetail(CardDefinition definition)
+    private void ShowDetail(CardInstance card)
     {
-        var cost = definition.cost_mode == "VARIABLE_AP" ? "X" : definition.action_cost.ToString();
+        var definition = card.Definition;
         var locked = _owned.Contains(definition.id.ToString()) ? "" : $"\n未招募 · {PlayerProgress.CardPrice(definition)} 点学院补给";
-        _detail.Text = $"{definition.display_name} · {cost} AP{locked}\n\n{definition.rules_text}";
+        ShowReference(definition.display_name + locked, BattleReadout.Card(card, reference: true));
+    }
+    private void ShowReference(string title, string body)
+    {
+        _detail.Text = $"[b][color=#7cf4da]{BattleReadout.Escape(title)}[/color][/b]\n{body}";
+        _detail.ScrollToLine(0);
     }
     private void ToggleCard(CardDefinition definition, CardTile tile)
     {

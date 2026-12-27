@@ -118,7 +118,7 @@ public partial class ArenaSmoke : Node
             if (arena.RequiresHeroDeployment())
             {
                 Press(arena.GetNode<Button>("%HeroBag"));
-                var heroes = arena.GetNode<VBoxContainer>("%HeroList").GetChildren().OfType<Button>().ToArray();
+                var heroes = arena.GetNode<Container>("%HeroList").GetChildren().OfType<Button>().ToArray();
                 var firstChoice = BattleScenarioSession.Current?.RewardKey == "crown" && round == 0 ? "1" : "2";
                 Press(heroes.FirstOrDefault(button => button.Text.StartsWith(firstChoice)) ?? heroes[0]);
                 var empty = allies.First(slot => slot.Unit?.Alive != true);

@@ -1,4 +1,4 @@
-[gd_scene load_steps=10 format=3 uid="uid://bdbvm06lr2634"]
+[gd_scene load_steps=7 format=3 uid="uid://bdbvm06lr2634"]
 
 [ext_resource type="Script" uid="uid://ttrlojf0jvv3" path="res://scripts/TrainingArena.cs" id="1"]
 [ext_resource type="Resource" path="res://data/training_content.tres" id="2"]
@@ -6,12 +6,6 @@
 [ext_resource type="Script" uid="uid://deku36pnp0m80" path="res://scripts/ui/BattleRightSidebar.cs" id="4"]
 [ext_resource type="Script" uid="uid://c1t8v4ijbmavi" path="res://scripts/ui/TurnControl.cs" id="5"]
 [ext_resource type="Script" path="res://scripts/ui/PassiveGate.cs" id="6"]
-[ext_resource type="Texture2D" path="res://assets/ui/battle/turn/turn_base.png" id="7"]
-[ext_resource type="Texture2D" path="res://assets/ui/battle/turn/ap_ring_mask.png" id="8"]
-[ext_resource type="Shader" path="res://assets/ui/battle/turn/ap_ring.gdshader" id="9"]
-
-[sub_resource type="ShaderMaterial" id="ShaderMaterial_ap_ring"]
-shader = ExtResource("9")
 
 [node name="TrainingArena" type="Control" unique_id=1310928227]
 layout_mode = 3
@@ -46,170 +40,72 @@ layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_left = 16.0
-offset_top = 16.0
-offset_right = -16.0
-offset_bottom = -16.0
 grow_horizontal = 2
 grow_vertical = 2
+mouse_filter = 2
 
-[node name="Root" type="VBoxContainer" parent="Margin" unique_id=906219889]
+[node name="Root" type="Control" parent="Margin" unique_id=906219889]
 layout_mode = 2
-theme_override_constants/separation = 8
+mouse_filter = 2
 
-[node name="TopBar" type="MarginContainer" parent="Margin/Root" unique_id=680776967]
-custom_minimum_size = Vector2(0, 64)
-layout_mode = 2
+[node name="MainRow" type="Control" parent="Margin/Root" unique_id=1149402047]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
 
-[node name="TopContent" type="HBoxContainer" parent="Margin/Root/TopBar" unique_id=623982669]
-layout_mode = 2
-theme_override_constants/separation = 12
-
-[node name="Title" type="Label" parent="Margin/Root/TopBar/TopContent" unique_id=448661552]
-theme_type_variation = &"DisplayLabel"
-unique_name_in_owner = true
-custom_minimum_size = Vector2(500, 48)
-layout_mode = 2
-size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 22
-text = "训练场 · 第 1 回合"
-vertical_alignment = 1
-
-[node name="Status" type="Label" parent="Margin/Root/TopBar/TopContent" unique_id=902017268]
-theme_type_variation = &"BodyLabel"
-unique_name_in_owner = true
-custom_minimum_size = Vector2(600, 48)
-layout_mode = 2
-size_flags_horizontal = 3
-size_flags_stretch_ratio = 1.5
-theme_override_colors/font_color = Color(0.87, 0.88, 0.91, 1)
-text = "当前步骤：从英雄卡包选择英雄部署"
-horizontal_alignment = 1
-vertical_alignment = 1
-clip_text = true
-text_overrun_behavior = 3
-
-[node name="LogButton" type="Button" parent="Margin/Root/TopBar/TopContent" unique_id=1205306461]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(180, 48)
-layout_mode = 2
-text = "战斗日志"
-
-[node name="SettingsButton" type="Button" parent="Margin/Root/TopBar/TopContent" unique_id=1007068641]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(196, 48)
-layout_mode = 2
-text = "设置"
-
-[node name="MainRow" type="HBoxContainer" parent="Margin/Root" unique_id=1149402047]
-layout_mode = 2
-size_flags_vertical = 3
-theme_override_constants/separation = 8
-
-[node name="LeftSidebar" type="MarginContainer" parent="Margin/Root/MainRow" unique_id=577912209]
-custom_minimum_size = Vector2(240, 0)
-layout_mode = 2
-
-[node name="LeftMargin" type="MarginContainer" parent="Margin/Root/MainRow/LeftSidebar" unique_id=52809769]
-layout_mode = 2
-theme_override_constants/margin_left = 12
-theme_override_constants/margin_top = 12
-theme_override_constants/margin_right = 12
-theme_override_constants/margin_bottom = 12
-
-[node name="LeftContent" type="VBoxContainer" parent="Margin/Root/MainRow/LeftSidebar/LeftMargin" unique_id=1455813150]
-layout_mode = 2
-theme_override_constants/separation = 12
-
-[node name="FactionPanel" type="PanelContainer" parent="Margin/Root/MainRow/LeftSidebar/LeftMargin/LeftContent" unique_id=1660615569]
-custom_minimum_size = Vector2(0, 128)
-layout_mode = 2
-
-[node name="FactionText" type="Label" parent="Margin/Root/MainRow/LeftSidebar/LeftMargin/LeftContent/FactionPanel" unique_id=2033148363]
-layout_mode = 2
-text = "◆　敌方 ↑\nVS\n◇　我方 ↓"
-horizontal_alignment = 1
-vertical_alignment = 1
-
-[node name="PassiveGate" type="PanelContainer" parent="Margin/Root/MainRow/LeftSidebar/LeftMargin/LeftContent" unique_id=166595401]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 360)
-layout_mode = 2
-size_flags_vertical = 3
-script = ExtResource("6")
-
-[node name="Piles" type="GridContainer" parent="Margin/Root/MainRow/LeftSidebar/LeftMargin/LeftContent" unique_id=784574255]
-layout_mode = 2
-size_flags_horizontal = 4
-theme_override_constants/h_separation = 8
-theme_override_constants/v_separation = 8
-columns = 2
-
-[node name="HeroBag" type="Button" parent="Margin/Root/MainRow/LeftSidebar/LeftMargin/LeftContent/Piles" unique_id=57972715]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(78, 56)
-layout_mode = 2
-tooltip_text = "♛ 英雄牌库 · 剩余3"
-text = "♛　3"
-
-[node name="DrawPile" type="Button" parent="Margin/Root/MainRow/LeftSidebar/LeftMargin/LeftContent/Piles" unique_id=1506940714]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(78, 56)
-layout_mode = 2
-tooltip_text = "▣ 抽牌堆 · 0"
-text = "▣　0"
-
-[node name="DiscardPile" type="Button" parent="Margin/Root/MainRow/LeftSidebar/LeftMargin/LeftContent/Piles" unique_id=467817866]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(78, 56)
-layout_mode = 2
-tooltip_text = "▨ 弃牌堆 · 0"
-text = "▨　0"
-
-[node name="CatalogButton" type="Button" parent="Margin/Root/MainRow/LeftSidebar/LeftMargin/LeftContent/Piles" unique_id=931726911]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(78, 56)
-layout_mode = 2
-tooltip_text = "◇ 锦囊总览 · 30"
-text = "◇　30"
-
-[node name="CenterColumn" type="VBoxContainer" parent="Margin/Root/MainRow" unique_id=1160991793]
-layout_mode = 2
-size_flags_horizontal = 3
-theme_override_constants/separation = 8
+[node name="CenterColumn" type="Control" parent="Margin/Root/MainRow" unique_id=1160991793]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
 
 [node name="Battlefield" type="PanelContainer" parent="Margin/Root/MainRow/CenterColumn" unique_id=1657193054]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 700)
-layout_mode = 2
-size_flags_vertical = 3
+custom_minimum_size = Vector2(0, 480)
+layout_mode = 1
 mouse_filter = 1
+anchor_right = 1.0
+anchor_bottom = 0.81
 
 [node name="BattleMargin" type="MarginContainer" parent="Margin/Root/MainRow/CenterColumn/Battlefield" unique_id=785416757]
 layout_mode = 2
-theme_override_constants/margin_left = 24
-theme_override_constants/margin_top = 52
-theme_override_constants/margin_right = 24
-theme_override_constants/margin_bottom = 52
+mouse_filter = 1
+theme_override_constants/margin_left = 0
+theme_override_constants/margin_top = 0
+theme_override_constants/margin_right = 0
+theme_override_constants/margin_bottom = 0
 
 [node name="Rows" type="VBoxContainer" parent="Margin/Root/MainRow/CenterColumn/Battlefield/BattleMargin" unique_id=135924572]
 layout_mode = 2
-theme_override_constants/separation = 76
-alignment = 1
+mouse_filter = 1
+theme_override_constants/separation = 0
 
-[node name="EnemyRow" type="HBoxContainer" parent="Margin/Root/MainRow/CenterColumn/Battlefield/BattleMargin/Rows" unique_id=441063143]
+[node name="EnemyFrame" type="MarginContainer" parent="Margin/Root/MainRow/CenterColumn/Battlefield/BattleMargin/Rows"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 228)
 layout_mode = 2
-theme_override_constants/separation = 16
-alignment = 1
+size_flags_vertical = 3
+mouse_filter = 2
+
+[node name="EnemyRow" type="HBoxContainer" parent="Margin/Root/MainRow/CenterColumn/Battlefield/BattleMargin/Rows/EnemyFrame" unique_id=441063143]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_vertical = 3
+mouse_filter = 2
+theme_override_constants/separation = 0
 
 [node name="AllyRow" type="HBoxContainer" parent="Margin/Root/MainRow/CenterColumn/Battlefield/BattleMargin/Rows" unique_id=1402676488]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 228)
 layout_mode = 2
-theme_override_constants/separation = 16
-alignment = 1
+size_flags_vertical = 3
+mouse_filter = 2
+theme_override_constants/separation = 0
 
 [node name="BattleFxLayer" type="Control" parent="Margin/Root/MainRow/CenterColumn/Battlefield" unique_id=451140691]
 layout_mode = 2
@@ -225,12 +121,19 @@ horizontal_alignment = 1
 vertical_alignment = 1
 
 [node name="HandArea" type="PanelContainer" parent="Margin/Root/MainRow/CenterColumn" unique_id=674868823]
-custom_minimum_size = Vector2(0, 276)
-layout_mode = 2
+custom_minimum_size = Vector2(0, 268)
+layout_mode = 1
+anchor_left = 0.125
+anchor_right = 0.875
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_top = -272
+grow_vertical = 0
+mouse_filter = 2
 
 [node name="HandSection" type="VBoxContainer" parent="Margin/Root/MainRow/CenterColumn/HandArea" unique_id=1741632269]
-clip_contents = true
 layout_mode = 2
+mouse_filter = 2
 
 [node name="HandHeader" type="Label" parent="Margin/Root/MainRow/CenterColumn/HandArea/HandSection" unique_id=1783398747]
 visible = false
@@ -239,102 +142,117 @@ text = "手牌"
 
 [node name="Hand" type="Control" parent="Margin/Root/MainRow/CenterColumn/HandArea/HandSection" unique_id=1921195719]
 unique_name_in_owner = true
-clip_contents = true
 layout_mode = 2
 size_flags_vertical = 3
 script = ExtResource("3")
+mouse_filter = 2
 
-[node name="RightSidebar" type="PanelContainer" parent="Margin/Root/MainRow" unique_id=812222980]
-custom_minimum_size = Vector2(304, 0)
-layout_mode = 2
-
-[node name="RightMargin" type="MarginContainer" parent="Margin/Root/MainRow/RightSidebar" unique_id=940205339]
-layout_mode = 2
-theme_override_constants/margin_left = 12
-theme_override_constants/margin_top = 48
-theme_override_constants/margin_right = 12
-theme_override_constants/margin_bottom = 16
-
-[node name="RightContent" type="VBoxContainer" parent="Margin/Root/MainRow/RightSidebar/RightMargin" unique_id=1845642464]
-layout_mode = 2
-theme_override_constants/separation = 16
-
-[node name="ContentHost" type="Control" parent="Margin/Root/MainRow/RightSidebar/RightMargin/RightContent" unique_id=1481143015]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(280, 500)
-layout_mode = 2
-script = ExtResource("4")
-
-[node name="CommanderOverview" type="PanelContainer" parent="Margin/Root/MainRow/RightSidebar/RightMargin/RightContent/ContentHost" unique_id=903906460]
-unique_name_in_owner = true
+[node name="LeftSidebar" type="MarginContainer" parent="Margin/Root/MainRow" unique_id=577912209]
+custom_minimum_size = Vector2(206, 0)
 layout_mode = 1
-anchors_preset = 15
-anchor_right = 1.0
 anchor_bottom = 1.0
-grow_horizontal = 2
-grow_vertical = 2
+offset_top = 118
+offset_bottom = -26
+offset_left = 16
+offset_right = 222
+mouse_filter = 2
 
-[node name="CommanderContent" type="VBoxContainer" parent="Margin/Root/MainRow/RightSidebar/RightMargin/RightContent/ContentHost/CommanderOverview" unique_id=20281859]
+[node name="LeftMargin" type="MarginContainer" parent="Margin/Root/MainRow/LeftSidebar" unique_id=52809769]
 layout_mode = 2
-theme_override_constants/separation = 12
+theme_override_constants/margin_left = 4
+theme_override_constants/margin_top = 0
+theme_override_constants/margin_right = 0
+theme_override_constants/margin_bottom = 0
+mouse_filter = 2
 
-[node name="EnemyCommander" type="Label" parent="Margin/Root/MainRow/RightSidebar/RightMargin/RightContent/ContentHost/CommanderOverview/CommanderContent" unique_id=196145087]
+[node name="LeftContent" type="VBoxContainer" parent="Margin/Root/MainRow/LeftSidebar/LeftMargin" unique_id=1455813150]
 layout_mode = 2
-size_flags_vertical = 3
-text = "敌方指挥官
-训练场 AI
-敌方手牌"
-horizontal_alignment = 1
-vertical_alignment = 1
+theme_override_constants/separation = 10
+mouse_filter = 2
 
-[node name="EnemyHand" type="HBoxContainer" parent="Margin/Root/MainRow/RightSidebar/RightMargin/RightContent/ContentHost/CommanderOverview/CommanderContent" unique_id=791310170]
+[node name="PassiveGate" type="PanelContainer" parent="Margin/Root/MainRow/LeftSidebar/LeftMargin/LeftContent" unique_id=166595401]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 48)
+custom_minimum_size = Vector2(180, 102)
 layout_mode = 2
-theme_override_constants/separation = 2
-alignment = 1
+script = ExtResource("6")
+size_flags_horizontal = 0
 
-[node name="Versus" type="Label" parent="Margin/Root/MainRow/RightSidebar/RightMargin/RightContent/ContentHost/CommanderOverview/CommanderContent" unique_id=1865044994]
+[node name="HeroBag" type="Button" parent="Margin/Root/MainRow/LeftSidebar/LeftMargin/LeftContent" unique_id=57972715]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(200, 44)
 layout_mode = 2
-theme_override_colors/font_color = Color(1, 1, 1, 0.48)
-theme_override_font_sizes/font_size = 14
-text = "──── VS ────"
-horizontal_alignment = 1
+text = "部署英雄"
+size_flags_horizontal = 0
 
-[node name="PlayerCommander" type="Label" parent="Margin/Root/MainRow/RightSidebar/RightMargin/RightContent/ContentHost/CommanderOverview/CommanderContent" unique_id=1419947890]
+[node name="RosterScroll" type="ScrollContainer" parent="Margin/Root/MainRow/LeftSidebar/LeftMargin/LeftContent"]
 layout_mode = 2
-size_flags_vertical = 3
-text = "我方指挥官
-训练场测试员
-状态：正常"
-horizontal_alignment = 1
-vertical_alignment = 1
+size_flags_vertical = 0
+size_flags_horizontal = 0
+visible = false
+horizontal_scroll_mode = 0
+custom_minimum_size = Vector2(200, 0)
+vertical_scroll_mode = 0
 
-[node name="DetailView" type="PanelContainer" parent="Margin/Root/MainRow/RightSidebar/RightMargin/RightContent/ContentHost" unique_id=2020508624]
+[node name="HeroList" type="GridContainer" parent="Margin/Root/MainRow/LeftSidebar/LeftMargin/LeftContent/RosterScroll" unique_id=1650753405]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 0
+theme_override_constants/h_separation = 6
+theme_override_constants/v_separation = 4
+columns = 2
+
+[node name="Piles" type="GridContainer" parent="Margin/Root/MainRow/LeftSidebar/LeftMargin/LeftContent" unique_id=784574255]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/v_separation = 6
+columns = 1
+size_flags_vertical = 10
+size_flags_horizontal = 0
+mouse_filter = 2
+
+[node name="DrawPile" type="Button" parent="Margin/Root/MainRow/LeftSidebar/LeftMargin/LeftContent/Piles" unique_id=1506940714]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(164, 42)
+layout_mode = 2
+
+[node name="DiscardPile" type="Button" parent="Margin/Root/MainRow/LeftSidebar/LeftMargin/LeftContent/Piles" unique_id=467817866]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(164, 42)
+layout_mode = 2
+
+[node name="CatalogButton" type="Button" parent="Margin/Root/MainRow/LeftSidebar/LeftMargin/LeftContent/Piles" unique_id=931726911]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(164, 42)
+layout_mode = 2
+
+[node name="DetailView" type="PanelContainer" parent="Margin/Root/MainRow" unique_id=2020508624]
 unique_name_in_owner = true
 visible = false
 layout_mode = 1
-anchors_preset = 15
-anchor_right = 1.0
+anchors_preset = 2
+anchor_top = 1.0
 anchor_bottom = 1.0
-grow_horizontal = 2
-grow_vertical = 2
+offset_left = 18
+offset_top = -282
+offset_right = 352
+offset_bottom = -20
+grow_vertical = 0
 
-[node name="DetailMargin" type="MarginContainer" parent="Margin/Root/MainRow/RightSidebar/RightMargin/RightContent/ContentHost/DetailView" unique_id=973268861]
+[node name="DetailMargin" type="MarginContainer" parent="Margin/Root/MainRow/DetailView" unique_id=973268861]
 layout_mode = 2
-theme_override_constants/margin_left = 16
+theme_override_constants/margin_left = 20
 theme_override_constants/margin_top = 12
 theme_override_constants/margin_right = 16
 theme_override_constants/margin_bottom = 12
 
-[node name="DetailContent" type="VBoxContainer" parent="Margin/Root/MainRow/RightSidebar/RightMargin/RightContent/ContentHost/DetailView/DetailMargin" unique_id=1776777889]
+[node name="DetailContent" type="VBoxContainer" parent="Margin/Root/MainRow/DetailView/DetailMargin" unique_id=1776777889]
 layout_mode = 2
 theme_override_constants/separation = 8
 
-[node name="DetailHeader" type="HBoxContainer" parent="Margin/Root/MainRow/RightSidebar/RightMargin/RightContent/ContentHost/DetailView/DetailMargin/DetailContent" unique_id=1222679353]
+[node name="DetailHeader" type="HBoxContainer" parent="Margin/Root/MainRow/DetailView/DetailMargin/DetailContent" unique_id=1222679353]
 layout_mode = 2
 
-[node name="DetailTitle" type="Label" parent="Margin/Root/MainRow/RightSidebar/RightMargin/RightContent/ContentHost/DetailView/DetailMargin/DetailContent/DetailHeader" unique_id=483235254]
+[node name="DetailTitle" type="Label" parent="Margin/Root/MainRow/DetailView/DetailMargin/DetailContent/DetailHeader" unique_id=483235254]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
@@ -342,66 +260,96 @@ theme_override_font_sizes/font_size = 20
 text = "详情"
 text_overrun_behavior = 3
 
-[node name="CloseDetailButton" type="Button" parent="Margin/Root/MainRow/RightSidebar/RightMargin/RightContent/ContentHost/DetailView/DetailMargin/DetailContent/DetailHeader" unique_id=685492058]
+[node name="CloseDetailButton" type="Button" parent="Margin/Root/MainRow/DetailView/DetailMargin/DetailContent/DetailHeader" unique_id=685492058]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(44, 36)
 layout_mode = 2
 tooltip_text = "关闭详情"
 text = "×"
 
-[node name="DetailText" type="RichTextLabel" parent="Margin/Root/MainRow/RightSidebar/RightMargin/RightContent/ContentHost/DetailView/DetailMargin/DetailContent" unique_id=442751998]
+[node name="DetailText" type="RichTextLabel" parent="Margin/Root/MainRow/DetailView/DetailMargin/DetailContent" unique_id=442751998]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_vertical = 3
 bbcode_enabled = true
 
-[node name="RightSpacer" type="Control" parent="Margin/Root/MainRow/RightSidebar/RightMargin/RightContent" unique_id=463181821]
+[node name="RightSidebar" type="PanelContainer" parent="Margin/Root/MainRow" unique_id=812222980]
+custom_minimum_size = Vector2(266, 0)
+layout_mode = 1
+anchor_left = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -360
+offset_right = -22
+offset_top = 84
+offset_bottom = -30
+mouse_filter = 2
+
+[node name="RightMargin" type="MarginContainer" parent="Margin/Root/MainRow/RightSidebar" unique_id=940205339]
+layout_mode = 2
+theme_override_constants/margin_left = 0
+theme_override_constants/margin_top = 0
+theme_override_constants/margin_right = 0
+theme_override_constants/margin_bottom = 0
+mouse_filter = 2
+
+[node name="RightContent" type="VBoxContainer" parent="Margin/Root/MainRow/RightSidebar/RightMargin" unique_id=1845642464]
+layout_mode = 2
+theme_override_constants/separation = 16
+mouse_filter = 2
+
+[node name="ContentHost" type="Control" parent="Margin/Root/MainRow/RightSidebar/RightMargin/RightContent" unique_id=1481143015]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(246, 0)
 layout_mode = 2
 size_flags_vertical = 3
+script = ExtResource("4")
+mouse_filter = 2
+
+[node name="CommanderOverview" type="PanelContainer" parent="Margin/Root/MainRow/RightSidebar/RightMargin/RightContent/ContentHost" unique_id=903906460]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 1
+anchor_right = 1.0
+grow_horizontal = 0
+anchor_left = 1.0
+offset_left = -208
+mouse_filter = 2
+
+[node name="CommanderContent" type="VBoxContainer" parent="Margin/Root/MainRow/RightSidebar/RightMargin/RightContent/ContentHost/CommanderOverview" unique_id=20281859]
+layout_mode = 2
+theme_override_constants/separation = 8
+mouse_filter = 2
+
+[node name="EnemyCommander" type="Label" parent="Margin/Root/MainRow/RightSidebar/RightMargin/RightContent/ContentHost/CommanderOverview/CommanderContent" unique_id=196145087]
+layout_mode = 2
+text = "敌方手牌"
+horizontal_alignment = 1
+mouse_filter = 2
+
+[node name="EnemyHand" type="HBoxContainer" parent="Margin/Root/MainRow/RightSidebar/RightMargin/RightContent/ContentHost/CommanderOverview/CommanderContent" unique_id=791310170]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 48)
+layout_mode = 2
+theme_override_constants/separation = 2
+alignment = 1
+mouse_filter = 2
 
 [node name="CommandArea" type="VBoxContainer" parent="Margin/Root/MainRow/RightSidebar/RightMargin/RightContent" unique_id=1930802974]
 layout_mode = 2
 alignment = 1
+mouse_filter = 2
 
 [node name="TurnControl" type="Control" parent="Margin/Root/MainRow/RightSidebar/RightMargin/RightContent/CommandArea" unique_id=962410425]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(168, 168)
+custom_minimum_size = Vector2(288, 150)
 layout_mode = 2
-size_flags_horizontal = 4
+size_flags_horizontal = 8
 script = ExtResource("5")
 
-[node name="BaseTexture" type="TextureRect" parent="Margin/Root/MainRow/RightSidebar/RightMargin/RightContent/CommandArea/TurnControl"]
-layout_mode = 1
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
-grow_horizontal = 2
-grow_vertical = 2
-mouse_filter = 2
-texture_filter = 1
-texture = ExtResource("7")
-expand_mode = 1
-stretch_mode = 5
-
-[node name="ApLightLayer" type="TextureRect" parent="Margin/Root/MainRow/RightSidebar/RightMargin/RightContent/CommandArea/TurnControl"]
-unique_name_in_owner = true
-material = SubResource("ShaderMaterial_ap_ring")
-layout_mode = 1
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
-grow_horizontal = 2
-grow_vertical = 2
-mouse_filter = 2
-texture_filter = 1
-texture = ExtResource("8")
-expand_mode = 1
-stretch_mode = 5
-
-[node name="SuggestedOverlay" type="TextureRect" parent="Margin/Root/MainRow/RightSidebar/RightMargin/RightContent/CommandArea/TurnControl"]
+[node name="SuggestedOverlay" type="Control" parent="Margin/Root/MainRow/RightSidebar/RightMargin/RightContent/CommandArea/TurnControl"]
 unique_name_in_owner = true
 visible = false
-modulate = Color(1, 0.78, 0.3, 0)
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
@@ -409,10 +357,6 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
-texture_filter = 1
-texture = ExtResource("7")
-expand_mode = 1
-stretch_mode = 5
 
 [node name="EndTurnButton" type="Button" parent="Margin/Root/MainRow/RightSidebar/RightMargin/RightContent/CommandArea/TurnControl" unique_id=1846995753]
 unique_name_in_owner = true
@@ -420,44 +364,91 @@ layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_left = 14.0
-offset_top = 14.0
-offset_right = -14.0
-offset_bottom = -14.0
+offset_top = 60
 grow_horizontal = 2
 grow_vertical = 2
-text = "
-
-结束回合"
+text = "结束回合"
 
 [node name="ActionPoints" type="Label" parent="Margin/Root/MainRow/RightSidebar/RightMargin/RightContent/CommandArea/TurnControl" unique_id=395460494]
 unique_name_in_owner = true
 layout_mode = 1
 anchors_preset = 10
 anchor_right = 1.0
-offset_top = 44.0
-offset_bottom = 76.0
+offset_top = 0
+offset_bottom = 36
 grow_horizontal = 2
 theme_override_font_sizes/font_size = 18
 text = "AP 3/3"
 horizontal_alignment = 1
 vertical_alignment = 1
+mouse_filter = 2
 
-[node name="HeroBagDialog" type="AcceptDialog" parent="." unique_id=1640194484]
-unique_name_in_owner = true
-title = "英雄卡包"
-
-[node name="HeroList" type="VBoxContainer" parent="HeroBagDialog" unique_id=1650753405]
-unique_name_in_owner = true
-anchors_preset = 15
+[node name="TopBar" type="MarginContainer" parent="Margin/Root" unique_id=680776967]
+custom_minimum_size = Vector2(0, 56)
+layout_mode = 1
 anchor_right = 1.0
-anchor_bottom = 1.0
-offset_left = 12.0
-offset_top = 12.0
-offset_right = -12.0
-offset_bottom = -50.0
-grow_horizontal = 2
-grow_vertical = 2
+offset_left = 22
+offset_top = 14
+offset_right = -22
+offset_bottom = 70
+mouse_filter = 2
+
+[node name="TopContent" type="HBoxContainer" parent="Margin/Root/TopBar" unique_id=623982669]
+layout_mode = 2
+theme_override_constants/separation = 12
+mouse_filter = 2
+
+[node name="Title" type="Label" parent="Margin/Root/TopBar/TopContent" unique_id=448661552]
+theme_type_variation = &"DisplayLabel"
+unique_name_in_owner = true
+custom_minimum_size = Vector2(300, 46)
+layout_mode = 2
+size_flags_horizontal = 0
+theme_override_font_sizes/font_size = 22
+text = "训练场 · 第 1 回合"
+vertical_alignment = 1
+mouse_filter = 2
+
+[node name="Status" type="Label" parent="Margin/Root/TopBar/TopContent" unique_id=902017268]
+theme_type_variation = &"BodyLabel"
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 38)
+layout_mode = 2
+size_flags_horizontal = 2
+size_flags_vertical = 4
+theme_override_colors/font_color = Color(1, 0.97, 0.9, 1)
+text = "当前步骤：从英雄卡包选择英雄部署"
+horizontal_alignment = 0
+vertical_alignment = 1
+mouse_filter = 2
+
+[node name="Tools" type="HBoxContainer" parent="Margin/Root/TopBar/TopContent"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 12
+
+[node name="BattleInfo" type="Button" parent="Margin/Root/TopBar/TopContent/Tools"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(140, 46)
+layout_mode = 2
+focus_mode = 0
+toggle_mode = true
+text = "战况  Tab"
+tooltip_text = "Tab 切换全场数值，指定目标时自动显示"
+
+[node name="LogButton" type="Button" parent="Margin/Root/TopBar/TopContent/Tools" unique_id=1205306461]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(106, 46)
+layout_mode = 2
+text = "日志"
+tooltip_text = "战斗日志"
+
+[node name="SettingsButton" type="Button" parent="Margin/Root/TopBar/TopContent/Tools" unique_id=1007068641]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(56, 46)
+layout_mode = 2
+icon_alignment = 1
+tooltip_text = "设置"
 
 [node name="PileDialog" type="AcceptDialog" parent="." unique_id=1863197189]
 unique_name_in_owner = true
@@ -531,16 +522,11 @@ layout_mode = 2
 disabled = true
 text = "打开测试数据编辑器"
 
-[node name="AnimationLabel" type="Label" parent="SettingsDialog/Settings" unique_id=560472055]
+[node name="ReducedCardMotion" type="CheckButton" parent="SettingsDialog/Settings" unique_id=883796941]
+unique_name_in_owner = true
 layout_mode = 2
-text = "动画速度（训练版占位）"
-
-[node name="AnimationSpeed" type="HSlider" parent="SettingsDialog/Settings" unique_id=883796941]
-layout_mode = 2
-min_value = 0.5
-max_value = 2.0
-step = 0.5
-value = 1.0
+text = "简化牌效动画"
+tooltip_text = "保留卡面、数值和状态提示，关闭翻牌、攻击轨迹和冲击闪动。"
 
 [node name="ReloadLuaButton" type="Button" parent="SettingsDialog/Settings" unique_id=1227092652]
 unique_name_in_owner = true

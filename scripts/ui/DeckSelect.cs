@@ -11,7 +11,7 @@ public partial class DeckSelect : Control
     {
         _cards = CardCatalog.Load();
         var layout = PeripheralLayout.Build(this, "备战中心", "每套卡组携带 10 张主动锦囊、5 张被动锦囊和当前英雄阵容", "deck", "training");
-        _create = PeripheralLayout.Button("NewDeckButton", "新建卡组", () => Edit(new DeckPreset { Name = "新卡组" }));
+        _create = PeripheralLayout.Button("NewDeckButton", "新建卡组", () => Edit(new DeckPreset { Name = "新卡组" }), primary: true);
         _create.SizeFlagsHorizontal = SizeFlags.ShrinkEnd;
         layout.AddChild(_create);
         var scroll = new ScrollContainer { SizeFlagsVertical = SizeFlags.ExpandFill, HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
@@ -64,7 +64,7 @@ public partial class DeckSelect : Control
             });
             copy.Disabled = _create.Disabled;
             row.AddChild(copy);
-            var delete = PeripheralLayout.Button($"Delete_{deck.Id}", "删除", () => ConfirmDelete(deck));
+            var delete = PeripheralLayout.Button($"Delete_{deck.Id}", "删除", () => ConfirmDelete(deck), destructive: true);
             delete.Disabled = starter;
             row.AddChild(delete);
         }
@@ -77,7 +77,7 @@ public partial class DeckSelect : Control
             Title = "删除卡组", DialogText = $"确定删除「{deck.Name}」？",
             OkButtonText = "删除", CancelButtonText = "取消",
         };
-        PeripheralLayout.StyleDialog(confirm);
+        PeripheralLayout.StyleDialog(confirm, destructive: true);
         AddChild(confirm);
         confirm.Confirmed += () =>
         {

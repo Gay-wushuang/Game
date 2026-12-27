@@ -41,9 +41,9 @@ public partial class LevelSelect : Control
 
         _deleteConfirm = GetNode<ConfirmationDialog>("%DeleteConfirm");
         _loadConfirm = GetNode<ConfirmationDialog>("%LoadConfirm");
-        PeripheralLayout.StyleDialog(_deleteConfirm);
-        PeripheralLayout.StyleDialog(_loadConfirm);
-        PeripheralLayout.StyleButton(_loadConfirm.AddButton("自动保存后读取", false, "autosave"));
+        PeripheralLayout.StyleDialog(_deleteConfirm, destructive: true);
+        _loadConfirm.AddButton("自动保存后读取", false, "autosave");
+        PeripheralLayout.StyleDialog(_loadConfirm, destructive: true);
         _deleteConfirm.Confirmed += ConfirmDelete; _loadConfirm.Confirmed += () => StartLoad(_loadSlot); _loadConfirm.CustomAction += action => { if (action == "autosave") AutoSaveThenLoad(); };
         for (var i = 0; i < GameSaveManager.SlotCount; i++)
         {
@@ -58,18 +58,18 @@ public partial class LevelSelect : Control
             card.AddChild(actions);
             _battleLoads[i] = ReparentSlotButton($"Save{slot}Save", actions);
             _battleLoads[i].Pressed += () => RequestLoad(slot);
-            _battleDeletes[i] = ReparentSlotButton($"Save{slot}Delete", actions);
+            _battleDeletes[i] = ReparentSlotButton($"Save{slot}Delete", actions, destructive: true);
             _battleDeletes[i].Pressed += () => RequestDelete(slot);
         }
         _abandon = GetNode<Button>("%AbandonButton");
         _abandon.Reparent(layout, false);
         _abandon.SizeFlagsHorizontal = SizeFlags.ShrinkEnd;
-        PeripheralLayout.StyleButton(_abandon);
+        AcademyStyle.Button(_abandon, destructive: true);
         _abandon.Pressed += Abandon;
         RefreshSlots();
     }
 
-    private Button ReparentSlotButton(string name, Container parent)
+    private Button ReparentSlotButton(string name, Container parent, bool destructive = false)
     {
         var button = GetNode<Button>(name);
         button.Reparent(parent, false);
@@ -77,7 +77,7 @@ public partial class LevelSelect : Control
         button.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         button.CustomMinimumSize = new Vector2(0, 58);
         button.FocusMode = FocusModeEnum.All;
-        PeripheralLayout.StyleButton(button);
+        AcademyStyle.Button(button, destructive: destructive);
         return button;
     }
 
@@ -91,7 +91,7 @@ public partial class LevelSelect : Control
         {
             Title = "删除故事档案", OkButtonText = "确定删除", CancelButtonText = "取消",
         };
-        PeripheralLayout.StyleDialog(confirm);
+        PeripheralLayout.StyleDialog(confirm, destructive: true);
         AddChild(confirm);
         var deleteSlot = 0;
         confirm.Confirmed += () =>
@@ -154,7 +154,7 @@ public partial class LevelSelect : Control
                 deleteSlot = slot;
                 confirm.DialogText = $"确定删除故事档案 {slot}？此档案的关卡进度和首通奖励将被移除。";
                 confirm.PopupCentered();
-            });
+            }, destructive: true);
             delete.SizeFlagsHorizontal = SizeFlags.ExpandFill;
             actions.AddChild(delete);
             _campaignDelete[i] = delete;

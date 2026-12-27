@@ -195,7 +195,7 @@ public partial class PlayerFlowSmoke : Node
             if (arena.RequiresHeroDeployment())
             {
                 Press(arena.GetNode<Button>("%HeroBag"));
-                var choices = arena.GetNode<VBoxContainer>("%HeroList").GetChildren().OfType<Button>().ToArray();
+                var choices = arena.GetNode<Container>("%HeroList").GetChildren().OfType<Button>().ToArray();
                 var hero = choices.FirstOrDefault(button => button.Text.Contains("荆铁")) ?? choices.First();
                 Press(hero);
                 var slot = allies.First(s => s.Unit?.Alive != true);

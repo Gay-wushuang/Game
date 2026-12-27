@@ -47,6 +47,9 @@ public partial class TrainingArenaSmoke : Node
         CardSemanticValidator.Validate(arena.content.cards);
         CardDefectRegressionTest.Run(arena.content.cards);
         ExpansionCardRegressionTest.Run(arena.content.cards);
+        ActiveP0Regression.Run();
+        PassiveP0Regression.Run();
+        ReadabilityP0Regression.Run();
         using (var resolver = new CardResolver()) { Check(resolver.LuaAvailable, "Lua GDExtension未加载"); Check(resolver.ValidateSandboxIsolation(out var isolationError), "Lua沙盒隔离失败：" + isolationError); }
         var variableDefinition = arena.content.cards.First(c => c.id.ToString() == "card_exhaustive_scheme"); var sampleDefinition = arena.content.cards.First(c => c != variableDefinition);
         Check(variableDefinition.cost_mode == "VARIABLE_AP" && new CardInstance(variableDefinition).CurrentCost(4, 5) == 4, "V2变量费用没有固定取当前全部AP");
@@ -69,9 +72,28 @@ public partial class TrainingArenaSmoke : Node
             CheckSlotPortrait(dummySlot, $"res://assets/art/monsters/training_{i + 1}_battle.png", flipped: true);
         }
         Check(arena.RequiresHeroDeployment(), "有英雄牌和空位时必须部署英雄"); arena.GetNode<Button>("%EndTurnButton").EmitSignal(Button.SignalName.Pressed); await Frame(); Check(arena.GetNode<Label>("%Status").Text.Contains("必须先部署"), "未部署英雄时结束回合没有被阻止");
-        arena.GetNode<Button>("%HeroBag").EmitSignal(Button.SignalName.Pressed); await Frame(); var heroButton = arena.GetNode<VBoxContainer>("%HeroList").GetChildren().OfType<Button>().First(); heroButton.EmitSignal(Button.SignalName.Pressed);
-        var ally = arena.GetNode<HBoxContainer>("%AllyRow").GetChild<UnitSlot>(0); var ally2 = arena.GetNode<HBoxContainer>("%AllyRow").GetChild<UnitSlot>(1); var enemy = arena.GetNode<HBoxContainer>("%EnemyRow").GetChild<UnitSlot>(0); ally.Activate(); await Delay(.5); Check(ally.Unit?.Alive == true, "英雄部署失败"); Check(arena.GetNode<Label>("%Status").Text.Contains("已部署") && arena.GetNode<RichTextLabel>("%DetailText").Text.Contains($"{ally.Unit!.Hp} / {ally.Unit.MaxHp}"), "部署后提示或详情生命值未同步"); Check((int)GetPrivate(arena, "_ap")! == BattleState.DefaultActionPoints, "英雄部署不应消耗行动点"); arena.GetNode<Button>("%HeroBag").EmitSignal(Button.SignalName.Pressed); await Frame(); var secondHeroButton = arena.GetNode<VBoxContainer>("%HeroList").GetChildren().OfType<Button>().First(); secondHeroButton.EmitSignal(Button.SignalName.Pressed); ally2.Activate(); await Frame(); Check(ally2.Unit == null, "每回合只能部署一名英雄");
-        ally.Activate(); enemy.Activate(); await Frame(); var hp = enemy.Unit!.Hp; Check(enemy.DisplayText.Contains("预计"), "第一次点目标未写入攻击预览"); enemy.Activate(); await Delay(1.5); Check(enemy.Unit.Hp < hp, "第二次点目标未结算攻击"); var hpAfterFirstAttack = enemy.Unit.Hp; ally.Activate(); enemy.Activate(); enemy.Activate(); await Frame(); Check(enemy.Unit.Hp == hpAfterFirstAttack, "同一英雄每回合只能攻击一次");
+        arena.GetNode<Button>("%HeroBag").EmitSignal(Button.SignalName.Pressed); await Frame(); var heroButton = arena.GetNode<Container>("%HeroList").GetChildren().OfType<Button>().First(); heroButton.EmitSignal(Button.SignalName.Pressed);
+        var ally = arena.GetNode<HBoxContainer>("%AllyRow").GetChild<UnitSlot>(0); var ally2 = arena.GetNode<HBoxContainer>("%AllyRow").GetChild<UnitSlot>(1); var enemy = arena.GetNode<HBoxContainer>("%EnemyRow").GetChild<UnitSlot>(0); ally.Activate(); await Delay(.5); Check(ally.Unit?.Alive == true, "英雄部署失败"); Check(arena.GetNode<Label>("%Status").Text.Contains("已部署") && arena.GetNode<RichTextLabel>("%DetailText").Text.Contains($"{ally.Unit!.Hp} / {ally.Unit.MaxHp}"), "部署后提示或详情生命值未同步"); Check((int)GetPrivate(arena, "_ap")! == BattleState.DefaultActionPoints, "英雄部署不应消耗行动点"); arena.GetNode<Button>("%HeroBag").EmitSignal(Button.SignalName.Pressed); await Frame(); var secondHeroButton = arena.GetNode<Container>("%HeroList").GetChildren().OfType<Button>().First(); secondHeroButton.EmitSignal(Button.SignalName.Pressed); ally2.Activate(); await Frame(); Check(ally2.Unit == null, "每回合只能部署一名英雄");
+        var info = arena.GetNode<Button>("%BattleInfo");
+        var tools = info.GetParent<Control>();
+        var hand = arena.GetNode<HandFan>("%Hand");
+        info.ButtonPressed = true;
+        ally.Activate(); enemy.Activate(); await Frame();
+        var hp = enemy.Unit!.Hp;
+        Check(enemy.DisplayText.Contains("预计"), "第一次点目标未写入攻击预览");
+        enemy.Activate();
+        await Delay(.22);
+        Check(!ally.GetNode<Control>("Caption").Visible && !enemy.GetNode<Control>("Caption").Visible &&
+            !ally.GetNode<Button>("%ContextSkillButton").Visible && tools.Modulate.A < .3f &&
+            hand.MouseBehaviorRecursive == Control.MouseBehaviorRecursiveEnum.Disabled, "攻击演出未让出人物分镜");
+        await Delay(1.28);
+        Check(enemy.Unit.Hp < hp, "第二次点目标未结算攻击");
+        Check(info.ButtonPressed && ally.GetNode<Control>("Caption").Visible && enemy.GetNode<Control>("Caption").Visible &&
+            tools.Modulate.A > .98f && hand.MouseBehaviorRecursive == Control.MouseBehaviorRecursiveEnum.Inherited,
+            "攻击演出结束后未恢复手牌和常驻战况");
+        info.ButtonPressed = false;
+        var hpAfterFirstAttack = enemy.Unit.Hp; ally.Activate(); enemy.Activate(); enemy.Activate(); await Frame();
+        Check(enemy.Unit.Hp == hpAfterFirstAttack, "同一英雄每回合只能攻击一次");
         var deck = (DeckState)GetPrivate(arena, "_deck")!; var stealDef = arena.content.cards.First(c => c.handler_key == "STEAL_TEMPORARY"); var counterDef = arena.content.cards.First(c => c.handler_key == "CANCEL_DRAW");
         var playerCounter = new CardInstance(counterDef); deck.Hand.Add(playerCounter); arena.RefreshAll(); await Frame(); var passiveTile = arena.GetNode<HandFan>("%Hand").GetChildren().OfType<CardTile>().First(t => t.Card == playerCounter); passiveTile.EmitSignal(Button.SignalName.Pressed); await Frame(); var gate = arena.GetNode<PassiveGate>("%PassiveGate"); Check(gate.PlayerCardCount == 0 && deck.Hand.Contains(playerCounter), "被动锦囊第一次左键不应直接打出"); passiveTile.EmitSignal(Button.SignalName.Pressed); await Frame(); Check(gate.PlayerCardCount == 1 && gate.EnemyCardCount == 0 && !deck.Hand.Contains(playerCounter), "被动锦囊第二次左键未设置到独立战门");
         var liveBattle = (BattleState)GetPrivate(arena, "_battle")!;
@@ -169,8 +191,11 @@ public partial class TrainingArenaSmoke : Node
     }
     private void CheckBattlePortraits(TrainingContent content)
     {
+        var row = new Control { Size = new Vector2(1920, 438), Visible = false };
+        AddChild(row);
         var slot = GD.Load<PackedScene>("res://scenes/components/unit_slot.tscn").Instantiate<UnitSlot>();
-        AddChild(slot);
+        row.AddChild(slot);
+        slot.Size = new Vector2(384, row.Size.Y);
         foreach (var hero in content.heroes)
         {
             var prefix = $"res://assets/art/heroes/{hero.id}/{hero.id}_";
@@ -181,6 +206,18 @@ public partial class TrainingArenaSmoke : Node
             CheckPortrait(hero.defeated_artwork, prefix + "defeated.png");
             Check(hero.artwork == hero.idle_artwork, $"{hero.id} 的预览立绘与待机姿态不一致");
             var unit = new UnitState { Definition = hero, Hp = 1, MaxHp = 1 };
+            slot.Position = Vector2.Zero;
+            slot.SetUnit(unit);
+            CheckSlotPortrait(slot, prefix + "portrait_gemini.png", flipped: true, closeup: true);
+            slot.Position = Vector2.Right * (row.Size.X - slot.Size.X);
+            slot.Refresh();
+            CheckSlotPortrait(slot, prefix + "portrait_gemini.png", flipped: false, closeup: true);
+            unit.Hp = 0;
+            slot.Refresh();
+            CheckSlotPortrait(slot, prefix + "portrait_gemini.png", flipped: false, closeup: true);
+
+            var legacy = new HeroDefinition { idle_artwork = hero.idle_artwork, defeated_artwork = hero.defeated_artwork };
+            unit = new UnitState { Definition = legacy, Hp = 1, MaxHp = 1 };
             slot.SetUnit(unit);
             CheckSlotPortrait(slot, prefix + "idle.png", flipped: false);
             unit.Hp = 0;
@@ -189,7 +226,7 @@ public partial class TrainingArenaSmoke : Node
         }
         slot.SetUnit(null);
         Check(slot.GetNode<TextureRect>("%CharacterSprite") is { Visible: false, Texture: null }, "清空阵位后仍残留旧立绘");
-        slot.QueueFree();
+        row.QueueFree();
 
         foreach (var path in StoryRun.Stages.SelectMany(stage => stage.Enemies).Distinct())
         {
@@ -198,10 +235,17 @@ public partial class TrainingArenaSmoke : Node
         }
     }
 
-    private static void CheckSlotPortrait(UnitSlot slot, string path, bool flipped)
+    private static void CheckSlotPortrait(UnitSlot slot, string path, bool flipped, bool closeup = false)
     {
         var sprite = slot.GetNode<TextureRect>("%CharacterSprite");
-        CheckPortrait(sprite.Texture, path);
+        if (closeup)
+        {
+            var expected = path.Contains("hero_role_3") ? new Vector2(2496, 1664) : new Vector2(2048, 2048);
+            Check(sprite.Texture?.ResourcePath == path && sprite.Texture.GetSize() == expected
+                && Mathf.Abs(sprite.Size.X - sprite.Size.Y * expected.Aspect()) <= 1.5f
+                && sprite.Size.Y > slot.Size.Y && sprite.Size.Y < slot.Size.Y * 1.7f, $"战场半身像或取景尺寸错误：{path}");
+        }
+        else CheckPortrait(sprite.Texture, path);
         Check(sprite.Visible && sprite.FlipH == flipped && sprite.TextureFilter == CanvasItem.TextureFilterEnum.Nearest &&
             !slot.GetNode<Label>("%CharacterPlaceholder").Visible, $"立绘朝向、过滤或可见性错误：{path}");
     }

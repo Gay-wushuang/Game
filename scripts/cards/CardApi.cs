@@ -21,16 +21,25 @@ public sealed class CardApi(CardExecutionContext context)
     private System.Collections.Generic.List<UnitState> FriendlyUnits => Context.OwnerDeck.OwnerId == "player" ? Context.State.PlayerUnits : Context.State.EnemyUnits;
     private System.Collections.Generic.List<UnitState> OpposingUnits => Context.OwnerDeck.OwnerId == "player" ? Context.State.EnemyUnits : Context.State.PlayerUnits;
 
-    public int DamageTarget(int amount)
+    public int DamageTarget(int amount) => DealDamage(Context.Target, amount);
+
+    internal int DealDamage(UnitState? target, int amount, string tag = "NORMAL")
     {
-        var target = Context.Target; if (target?.Alive != true) return 0;
-        var before = new BattleEventData(BattleEvent.BeforeDamage) { Source = Context.Source, Target = target, Card = Context.Card, Amount = Math.Max(0, amount) };
-        Context.State.Events.Publish(before); if (before.Cancelled) return 0;
-        var result = DamageResolution.Apply(new(Context.Source, target, Context.Card, amount), DamageResolution.ModifyNormalDamage(target, before.Amount));
+        if (target?.Alive != true || amount <= 0) return 0;
+        bool direct = tag == "TRUE";
+        if (!direct)
+        {
+            var before = new BattleEventData(BattleEvent.BeforeDamage) { Source = Context.Source, Target = target, Card = Context.Card, Amount = amount, DamageTag = tag };
+            Context.State.Events.Publish(before);
+            if (before.Cancelled || !target.Alive) return 0;
+            amount = before.Amount;
+        }
+        var result = Context.ApplyDamage(new(Context.Source, target, Context.Card, amount, tag, BypassShield: direct),
+            direct ? amount : DamageResolution.ModifyNormalDamage(target, amount));
+        if (result.Cancelled) return 0;
         var applied = result.FinalHpDamage;
-        before.FinalHpDamage = applied;
-        Context.State.Events.Publish(new(BattleEvent.AfterDamage) { Source = Context.Source, Target = target, Card = Context.Card, Amount = applied, FinalHpDamage = applied });
-        if (!target.Alive) Context.State.Events.Publish(new(BattleEvent.HeroDefeated) { Source = Context.Source, Target = target, Card = Context.Card });
+        Context.State.Events.Publish(new(BattleEvent.AfterDamage) { Source = Context.Source, Target = target, Card = Context.Card, Amount = applied, FinalHpDamage = applied, DamageTag = tag });
+        if (!target.Alive && target.TriggersHeroDeath) Context.State.Events.Publish(new(BattleEvent.HeroDefeated) { Source = Context.Source, Target = target, Card = Context.Card, DamageTag = tag });
         return applied;
     }
 
@@ -42,7 +51,7 @@ public sealed class CardApi(CardExecutionContext context)
 
     public void AddTargetAttack(int amount) { if (Context.Target?.Alive == true) Context.Target.Attack = Math.Max(0, Context.Target.Attack + amount); }
     public void AddTargetExp(int amount) { if (Context.Target?.Alive == true) Context.Target.Exp = Math.Max(0, Context.Target.Exp + amount); }
-    public int Draw(int count) => Context.OwnerDeck.Draw(Math.Max(0, count)).Count;
+    public int Draw(int count) => count <= 0 ? 0 : Context.Draw(count).Count;
     public void Cancel() => Context.Cancelled = true;
 
     public void ZeroOtherHandCosts()
@@ -70,10 +79,27 @@ public sealed class CardApi(CardExecutionContext context)
     {
         if (Context.OpponentDeck.Hand.Count == 0) return false;
         var original = Context.OpponentDeck.Hand[Context.State.Random.Next(Context.OpponentDeck.Hand.Count)];
-        Context.OpponentDeck.Discard(original);
-        var copy = new CardInstance(original.Definition, Context.OwnerDeck.OwnerId) { Zone = CardInstance.ZoneKind.Hand, FaceUp = Context.OwnerDeck.OwnerId == "player", RuntimeCostOverride = 0, ExileAtTurnEnd = true, IsTemporaryCopy = true };
-        if (Context.OwnerDeck.Hand.Count >= DeckState.HandLimit) Context.OwnerDeck.Exile(copy); else Context.OwnerDeck.Hand.Add(copy);
+        DiscardByEffect(Context, Context.OpponentDeck, original);
+        AddTemporaryCopy(Context, original);
         return true;
+    }
+
+    internal static void DiscardByEffect(CardExecutionContext c, DeckState deck, CardInstance held)
+    {
+        if (c.State.PreventsDiscard(deck.OwnerId) || !deck.Hand.Contains(held)) return;
+        if (held.IsTemporaryCopy || held.ExileAtTurnEnd) deck.Exile(held);
+        else deck.Discard(held);
+    }
+
+    internal static void AddTemporaryCopy(CardExecutionContext c, CardInstance original)
+    {
+        var copy = new CardInstance(original.Definition, c.OwnerDeck.OwnerId)
+        {
+            Zone = CardInstance.ZoneKind.Hand, FaceUp = c.OwnerDeck.OwnerId == "player",
+            RuntimeCostOverride = 0, ExileAtTurnEnd = true, IsTemporaryCopy = true
+        };
+        if (c.OwnerDeck.Hand.Count >= DeckState.HandLimit) c.OwnerDeck.Exile(copy);
+        else c.OwnerDeck.Hand.Add(copy);
     }
 
     public void PrepayAllActionPointsAndDiscardOpponent()
@@ -156,10 +182,12 @@ public sealed class CardApi(CardExecutionContext context)
     }
     public void CounterPassiveSet()
     {
-        if (Context.State.CurrentPassiveEvent is not { SubjectCard: CardInstance subject } ctx) return;
+        if (Context.State.CurrentPassiveEvent is not { SubjectCard: CardInstance subject }) return;
+        var placed = Context.State.Passives.FirstOrDefault(p => p.Card == subject && p.OwnerId != Context.OwnerDeck.OwnerId);
+        if (placed == null) return;
         Context.State.RemovePassive(subject);
-        Context.State.InvalidatedPassives.Add((ctx.SubjectOwnerId, ctx.SubjectSlotIndex, subject));
-        ApplyExposePenalty(subject.Definition, ctx.SubjectOwnerId);
+        Context.State.InvalidatedPassives.Add((placed.OwnerId, placed.SlotIndex, subject));
+        ApplyExposePenalty(subject.Definition, placed.OwnerId);
     }
     public int RedirectToAdjacent()
     {
@@ -172,9 +200,9 @@ public sealed class CardApi(CardExecutionContext context)
     }
     public void CopyResolvedCard()
     {
-        var subject = Context.State.CurrentPassiveEvent?.SubjectCard; if (subject == null) return;
-        var copy = new CardInstance(subject.Definition, Context.OwnerDeck.OwnerId) { RuntimeCostOverride = Param(Context.Card.Definition, "cost", 0), ExileAtTurnEnd = true, IsTemporaryCopy = true, FaceUp = Context.OwnerDeck.OwnerId == "player" };
-        if (Context.OwnerDeck.Hand.Count >= DeckState.HandLimit) Context.OwnerDeck.Exile(copy); else Context.OwnerDeck.Hand.Add(copy);
+        var subject = Context.State.CurrentPassiveEvent?.SubjectCard;
+        if (subject == null || subject.IsTemporaryCopy || subject.Definition.card_kind != CardDefinition.CardKind.Active) return;
+        AddTemporaryCopy(Context, subject);
     }
     public void SummonDelayedRabbit()
     {
@@ -211,66 +239,210 @@ public sealed class CardApi(CardExecutionContext context)
 
     private static float ParamFloat(CardDefinition card, string key, float fallback) => card.effect_params.TryGetValue(key, out Godot.Variant value) && value.VariantType == Godot.Variant.Type.Float ? value.AsSingle() : fallback;
 
+    internal static int Round(float value) => (int)MathF.Round(value, MidpointRounding.AwayFromZero);
+    internal static bool Eligible(UnitState? unit) => unit is { Alive: true, CardTargetable: true, CountsForOutcome: true };
+
+    // 付款和动画前检查稳定实例 ID。空的选择事务和没有选择事务的自动结算应区别处理。
+    public static bool ValidateActive(CardExecutionContext c, out string error)
+    {
+        var card = c.Card.Definition;
+        var friends = c.OwnerDeck.OwnerId == "player" ? c.State.PlayerUnits : c.State.EnemyUnits;
+        var foes = c.OwnerDeck.OwnerId == "player" ? c.State.EnemyUnits : c.State.PlayerUnits;
+        var ap = c.OwnerDeck.OwnerId == "player" ? c.State.PlayerActionPoints : c.State.EnemyActionPoints;
+        var pick = c.Selection;
+        if (card.card_kind != CardDefinition.CardKind.Active || !c.Card.CanPlay || c.Card.OwnerId != c.OwnerDeck.OwnerId)
+            error = "该锦囊当前不能使用";
+        else if (pick != null && (!pick.IsComplete || pick.OwnerId != c.OwnerDeck.OwnerId ||
+            (pick.CardInstanceId.Length > 0 && pick.CardInstanceId != c.Card.InstanceId) ||
+            (pick.SourceSlot >= 0 && c.State.GetSlotUnit(pick.OwnerId, pick.SourceSlot) != c.Source)))
+            error = "选择已失效，请重新选择";
+        else if (card.components.Source.Selector == "SELECTED_ALLY" &&
+                 (!Eligible(c.Source) || !friends.Contains(c.Source!)))
+            error = "请指定一名存活的我方英雄作为使用者";
+        else if (card.target_kind == CardDefinition.TargetKind.AllyHero &&
+                 (!Eligible(c.Target) || !friends.Contains(c.Target!) ||
+                  (card.components.Source.Selector == "SELECTED_ALLY" && c.Target != c.Source)))
+            error = "请选择一名存活的我方英雄";
+        else if (card.target_kind is CardDefinition.TargetKind.Enemy or CardDefinition.TargetKind.AllyEnemyPair &&
+                 (!Eligible(c.Target) || !foes.Contains(c.Target!)))
+            error = "请选择一名存活的敌方英雄";
+        else if (card.cost_mode is "VARIABLE_AP" or "ALL_CURRENT" && ap < Param(card, "minimum_x", 1) && !c.Card.IsTemporaryCopy)
+            error = "至少需要 1 点行动点";
+        else if (card.handler_key == "STAR_UP" && c.Target?.Star >= 6)
+            error = "该英雄已达到 6 星";
+        else if (card.handler_key is "DISCARD_DRAW_AP" or "SELECT_FROM_PILES")
+            error = SelectBaseCards(c, out _) ? "" : "选择的卡牌已失效，或数量不符合要求";
+        else error = ExpansionActiveEffects.ValidationError(c);
+        return error.Length == 0;
+    }
+
+    internal static bool SelectCards(CardExecutionContext c, IEnumerable<CardInstance> pool,
+        int minimum, int maximum, bool distinctDefinitions, out List<CardInstance> chosen)
+    {
+        chosen = [];
+        var available = pool.Where(item => item != c.Card).ToList();
+        if (c.Selection == null)
+        {
+            // 无交互的对局按给定顺序选牌，玩家提交的实例无效时绝不擅自换牌。
+            if (distinctDefinitions) available = available.DistinctBy(item => item.Definition.id.ToString()).ToList();
+            chosen = available.Take(maximum).ToList();
+            return chosen.Count >= minimum;
+        }
+        var ids = c.Selection.SelectedCardIds;
+        if (ids.Count < minimum || ids.Count > maximum || ids.Distinct().Count() != ids.Count) return false;
+        foreach (var id in ids)
+        {
+            var candidate = available.Find(item => item.InstanceId == id);
+            if (candidate == null || distinctDefinitions && chosen.Any(item => item.Definition.id == candidate.Definition.id)) return false;
+            chosen.Add(candidate);
+        }
+        return true;
+    }
+
+    private static bool SelectBaseCards(CardExecutionContext c, out List<CardInstance> chosen)
+    {
+        var deck = c.OwnerDeck;
+        if (c.Card.Definition.handler_key == "DISCARD_DRAW_AP")
+        {
+            int count = Math.Min(Param(c.Card.Definition, "discard_up_to", 3), deck.Hand.Count(item => item != c.Card));
+            return SelectCards(c, deck.Hand, count, count, false, out chosen);
+        }
+        int capacity = Math.Min(Param(c.Card.Definition, "count", 2), DeckState.HandLimit - deck.Hand.Count);
+        return SelectCards(c, deck.DrawPile.Concat(deck.DiscardPile), 1, capacity, true, out chosen);
+    }
+
+    public static void EndOwnTurnBuffs(UnitState unit)
+    {
+        if (unit.RuntimeInts.Remove("shared_fate_bonus", out var fate)) unit.DamageTakenMultiplier = 1f;
+        unit.RuntimeInts.Remove("sword_bonus", out var sword);
+        unit.Attack = Math.Max(0, unit.Attack - fate - sword);
+        unit.ExtraAttacksRemaining = 0;
+    }
+
+    private static void ApplyGrudge(UnitState unit, CardDefinition card)
+    {
+        // 以未施加临时数值修正前的攻击为基准，每层只记录实际扣除量，避免零攻击时越还越多。
+        var stats = unit.RuntimeInts;
+        var loss = stats.GetValueOrDefault("grudge_loss", unit.GrudgeStacks * unit.GrudgeAttackPenaltyPerStack);
+        var baseline = unit.Attack + loss + unit.AttackRestore + stats.GetValueOrDefault("coercion_attack_loss")
+            - stats.GetValueOrDefault("shared_fate_bonus") - stats.GetValueOrDefault("sword_bonus")
+            - stats.GetValueOrDefault("charge_bonus") - stats.GetValueOrDefault("stealth_bonus")
+            - stats.GetValueOrDefault("breaker_bonus") - stats.GetValueOrDefault("final_defense_bonus");
+        int penalty = Round(Math.Max(0, baseline) * ParamFloat(card, "attack_reduction_per_stack", .05f));
+        for (int i = 0; i < Param(card, "stacks", 3); ++i)
+        {
+            int reduction = Math.Min(unit.Attack, penalty);
+            unit.Attack -= reduction;
+            loss += reduction;
+            stats[$"grudge_stack:{++unit.GrudgeStacks}"] = reduction;
+        }
+        stats["grudge_loss"] = loss;
+        unit.GrudgeAttackPenaltyPerStack = penalty;
+    }
+
+    public static void TickGrudge(UnitState unit)
+    {
+        if (unit.GrudgeStacks <= 0) return;
+        var stats = unit.RuntimeInts;
+        var loss = stats.GetValueOrDefault("grudge_loss", unit.GrudgeStacks * unit.GrudgeAttackPenaltyPerStack);
+        if (!stats.Remove($"grudge_stack:{unit.GrudgeStacks}", out var recovered)) recovered = unit.GrudgeAttackPenaltyPerStack;
+        unit.Attack += recovered;
+        if (--unit.GrudgeStacks == 0)
+        {
+            stats.Remove("grudge_loss");
+            unit.GrudgeAttackPenaltyPerStack = 0;
+        }
+        else stats["grudge_loss"] = Math.Max(0, loss - recovered);
+    }
+
     public void ResolveCardEffect(string handler)
     {
         var card = Context.Card.Definition;
         switch (handler) {
             case "STEAL_TEMPORARY": StealRandomOpponentCard(); break;
-            case "STAR_UP": if (Context.Target != null) Context.Target.Star = Math.Min(6, Context.Target.Star + 1); break;
-            case "HEAL_PERCENT": if (Context.Target != null) HealTarget((int)MathF.Round(Context.Target.MaxHp * ParamFloat(card, "max_hp_ratio", .15f))); break;
-            case "CANCEL_NEXT_ACTIVE": break;
+            case "STAR_UP": SetTargetStar(Param(card, "stars", 1)); break;
+            case "HEAL_PERCENT":
+                if (Context.Target != null) HealTarget(Round(Context.Target.MaxHp * ParamFloat(card, "max_hp_ratio", .15f)));
+                break;
+            case "CANCEL_NEXT_ACTIVE": Context.State.RuntimeFlags.Add($"cancel_active:{Context.OpponentDeck.OwnerId}"); break;
             case "DEAL_DAMAGE": DamageTarget(Param(card, "damage", 25)); break;
             case "DISCARD_DRAW_AP":
-                var discardCount = Math.Min(Param(card, "discard_up_to", 3), Context.OwnerDeck.Hand.Count(cardInHand => cardInHand != Context.Card));
-                if (!Context.State.PreventsDiscard(Context.OwnerDeck.OwnerId)) foreach (var held in Context.OwnerDeck.Hand.Where(cardInHand => cardInHand != Context.Card).Take(discardCount).ToList()) Context.OwnerDeck.Discard(held);
+                if (!SelectBaseCards(Context, out var discards)) { Cancel(); break; }
+                foreach (var held in discards) DiscardByEffect(Context, Context.OwnerDeck, held);
                 Draw(Param(card, "draw", 2));
-                if (Context.OwnerDeck.OwnerId == "player") Context.State.PlayerActionPoints += Param(card, "ap_gain", 2); else Context.State.EnemyActionPoints += Param(card, "ap_gain", 2);
+                if (Context.OwnerDeck.OwnerId == "player") Context.State.PlayerActionPoints += Param(card, "ap_gain", 2);
+                else Context.State.EnemyActionPoints += Param(card, "ap_gain", 2);
                 break;
             case "CONSUME_AP_REFUND_NEXT":
-                if (Context.OwnerDeck.OwnerId == "player") { var x = Context.State.PlayerActionPoints; Context.State.PlayerActionPoints = 0; Context.State.PlayerNextTurnActionPointsOverride = x + Param(card, "next_turn_set_offset", 1); }
-                else { var x = Context.State.EnemyActionPoints; Context.State.EnemyActionPoints = 0; Context.State.EnemyNextTurnActionPointsOverride = x + Param(card, "next_turn_set_offset", 1); }
+            case "CONSUME_AP_DRAW_REFUND": ResolveVariableCost(handler); break;
+            case "APPLY_DAMAGE_ATTACK_BUFF":
+                if (Context.Target is { Alive: true } ally && !ally.RuntimeInts.ContainsKey("shared_fate_bonus"))
+                {
+                    ally.DamageTakenMultiplier = 1f + ParamFloat(card, "damage_taken_increase", .2f);
+                    int gain = Round(ally.Attack * ParamFloat(card, "attack_increase", .25f));
+                    ally.RuntimeInts["shared_fate_bonus"] = gain;
+                    ally.Attack += gain;
+                }
                 break;
-            case "APPLY_DAMAGE_ATTACK_BUFF": if (Context.Target != null) { Context.Target.DamageTakenMultiplier = 1f + ParamFloat(card, "damage_taken_increase", .2f); var gain = (int)MathF.Round(Context.Target.Attack * ParamFloat(card, "attack_increase", .25f)); Context.Target.Attack += gain; Context.Target.AttackRestore += gain; } break;
-            case "EXTRA_ATTACK_BUFF": if (Context.Target != null) { var gain = (int)MathF.Round(Context.Target.Attack * ParamFloat(card, "attack_increase", .1f)); Context.Target.Attack += gain; Context.Target.AttackRestore += gain; Context.Target.ExtraAttacksRemaining += Param(card, "extra_attacks", 1); } break;
-            case "CONSUME_AP_DRAW_REFUND":
-                if (Context.OwnerDeck.OwnerId == "player") { var x = Context.State.PlayerActionPoints; Context.State.PlayerActionPoints = x + Param(card, "current_ap_gain_offset", 3); Context.State.PlayerNextTurnBonus += Param(card, "next_turn_ap_delta", -2); Draw(Math.Max(0, x + Param(card, "draw_offset", -1))); }
-                else { var x = Context.State.EnemyActionPoints; Context.State.EnemyActionPoints = x + Param(card, "current_ap_gain_offset", 3); Context.State.EnemyNextTurnBonus += Param(card, "next_turn_ap_delta", -2); Draw(Math.Max(0, x + Param(card, "draw_offset", -1))); }
+            case "EXTRA_ATTACK_BUFF":
+                if (Context.Target is { Alive: true } wielder)
+                {
+                    int gain = Round(wielder.Attack * ParamFloat(card, "attack_increase", .1f));
+                    wielder.Attack += gain;
+                    wielder.RuntimeInts["sword_bonus"] = wielder.RuntimeInts.GetValueOrDefault("sword_bonus") + gain;
+                    wielder.ExtraAttacksRemaining += Param(card, "extra_attacks", 1);
+                }
                 break;
             case "SELECT_FROM_PILES":
-                var available = Context.OwnerDeck.DrawPile.Concat(Context.OwnerDeck.DiscardPile)
-                    .GroupBy(candidate => candidate.Definition.id.ToString(), StringComparer.Ordinal)
-                    .Select(group => group.First())
-                    .Take(Math.Min(Param(card, "count", 2), DeckState.HandLimit - Context.OwnerDeck.Hand.Count))
-                    .ToList();
-                foreach (var selected in available) {
+                if (!SelectBaseCards(Context, out var available)) { Cancel(); break; }
+                foreach (var selected in available)
+                {
                     Context.OwnerDeck.DrawPile.Remove(selected);
                     Context.OwnerDeck.DiscardPile.Remove(selected);
                     selected.Zone = CardInstance.ZoneKind.Hand;
+                    selected.FaceUp = Context.OwnerDeck.OwnerId == "player";
                     Context.OwnerDeck.Hand.Add(selected);
                 }
+                Context.Log(Context.OwnerDeck.OwnerId == "player"
+                    ? $"侦查获得「{string.Join("」「", available.Select(item => item.Definition.display_name))}」"
+                    : $"敌方通过侦查获得 {available.Count} 张锦囊");
                 break;
-            case "SILENCE": if (Context.Target != null) Context.Target.CeasefireTurns = Param(card, "rounds", 2) + 1; break;
-            case "TRUE_DAMAGE": if (Context.Target is { Alive: true } victim) { var amount = (int)MathF.Round(victim.MaxHp * ParamFloat(card, "max_hp_ratio", .4f)); DamageResolution.Apply(new(Context.Source, victim, Context.Card, amount, "TRUE", BypassShield: true), amount); } break;
-            case "ONGOING_SHIELD": foreach (var unit in FriendlyUnits.Where(unit => unit.Alive && unit.CountsForOutcome)) unit.ShieldPoints += (int)MathF.Round(unit.MaxHp * ParamFloat(card, "shield_ratio", .05f)); break;
+            case "SILENCE":
+                if (Context.Target is { Alive: true } silenced) silenced.CeasefireTurns = Math.Max(silenced.CeasefireTurns, Param(card, "rounds", 2) + 1);
+                break;
+            case "TRUE_DAMAGE":
+                if (Context.Target is { Alive: true } victim) DealDamage(victim, Round(victim.MaxHp * ParamFloat(card, "max_hp_ratio", .4f)), "TRUE");
+                break;
+            case "ONGOING_SHIELD":
+                foreach (var unit in FriendlyUnits.Where(unit => unit.Alive && unit.CountsForOutcome))
+                    unit.ShieldPoints += Round(unit.MaxHp * ParamFloat(card, "shield_ratio", .05f));
+                break;
             case "PREVENT_DISCARD": break;
             case "DRAW_ON_PLACE_AND_NEXT": Draw(Context.State.CurrentPassiveEvent?.EventKey == "NEXT_ALLY_TURN_STARTED" ? Param(card, "next_turn_draw", 1) : Param(card, "immediate_draw", 2)); break;
-            case "REVIVE_WITH_PENALTY": if (Context.Target != null && !Context.Target.Alive) { Context.Target.Hp = Math.Max(1, (int)MathF.Round(Context.Target.MaxHp * ParamFloat(card, "hp_ratio", .4f))); Context.Target.Star = Math.Max(0, Context.Target.Star - Param(card, "star_reduction", 1)); Context.Target.DeathHandled = false; } break;
+            case "REVIVE_WITH_PENALTY":
+                if (Context.Target is { Alive: false, TriggersHeroDeath: true } fallen)
+                {
+                    fallen.Hp = Math.Max(1, Round(fallen.MaxHp * ParamFloat(card, "hp_ratio", .4f)));
+                    fallen.Star = Math.Max(0, fallen.Star - Param(card, "star_reduction", 1));
+                    fallen.DeathHandled = false;
+                }
+                break;
             case "HARD_CHOICE":
                 var otherHand = Context.OpponentDeck.Hand.Where(held => held != Context.State.CurrentPassiveEvent?.SubjectCard).ToList();
                 if (Context.State.CurrentPassiveEvent?.DiscardForHardChoice != false && otherHand.Count > 0 && !Context.State.PreventsDiscard(Context.OpponentDeck.OwnerId))
-                    Context.OpponentDeck.Discard(otherHand[Context.State.Random.Next(otherHand.Count)]);
+                    DiscardByEffect(Context, Context.OpponentDeck, otherHand[Context.State.Random.Next(otherHand.Count)]);
                 else
                 {
                     var affected = OpposingUnits.Where(unit => unit.Alive && unit.CountsForOutcome).OrderBy(_ => Context.State.Random.Next()).FirstOrDefault();
                     if (affected != null)
                     {
-                        var loss = Math.Max(0, (int)MathF.Round(affected.Attack * ParamFloat(card, "attack_ratio", .1f)));
+                        var loss = Math.Max(0, Round(affected.Attack * ParamFloat(card, "attack_ratio", .1f)));
                         affected.Attack -= loss;
                         affected.RuntimeInts["coercion_attack_loss"] = affected.RuntimeInts.GetValueOrDefault("coercion_attack_loss") + loss;
                     }
                 }
                 break;
-            case "INCREASE_NEXT_COST": foreach (var held in Context.OpponentDeck.Hand) held.RuntimeCostModifier += Param(card, "cost_increase", 1); break;
+            case "INCREASE_NEXT_COST": Context.State.IncreaseNextActiveCost(Context.OpponentDeck.OwnerId, Param(card, "cost_increase", 1)); break;
             case "GAMBLE_AP": SetRandomActionPointsV2(); break;
             case "EMERGENCY_DRAW": RefillHand(Param(card, "draw", 5)); break;
             case "REDIRECT_ATTACK": RedirectToAdjacent(); break;
@@ -278,13 +450,13 @@ public sealed class CardApi(CardExecutionContext context)
             case "HEAL_CLEANSE": HealTarget(Param(card, "heal", 20)); break;
             case "CANCEL_PENDING_EFFECT": case "CANCEL_DAMAGE": case "CANCEL_DRAW": case "SKIP_ENEMY_BATTLE_PHASE": Cancel(); break;
             case "DAMAGE_STAR_ALL": DamageTarget(Param(card, "damage", 15)); break;
-            case "APPLY_SHIELD": if (Context.Target != null) Context.Target.ShieldPoints += (int)MathF.Round(Context.Target.MaxHp * ParamFloat(card, "max_hp_ratio", .2f)); break;
+            case "APPLY_SHIELD": if (Context.Target is { Alive: true } armored) armored.ShieldPoints += Round(armored.MaxHp * ParamFloat(card, "max_hp_ratio", .2f)); break;
             case "LINK_RESONANCE": if (Context.Source != null && Context.Target != null) { Context.Source.LinkTurns = 1; Context.Target.LinkTurns = 1; } break;
             case "ZERO_HAND_COSTS": ZeroOtherHandCosts(); break;
             case "APPLY_DAMAGE_HEAL_AMPLIFY": if (Context.Target != null) Context.Target.DamageTakenMultiplier = 1.1f; break;
             case "FREE_UNANSWERED_ATTACK": DamageRandomEnemy(Context.Source?.Attack ?? Context.Target?.Attack ?? 0); break;
             case "PREPAY_AND_DISCARD": PrepayAllActionPointsAndDiscardOpponent(); break;
-            case "APPLY_GRUDGE": foreach (var unit in OpposingUnits.Where(unit => unit.Alive)) { var stacks = Param(card, "stacks", 3); var penalty = Math.Max(0, (int)MathF.Round(unit.Attack * ParamFloat(card, "attack_reduction_per_stack", .05f))); unit.GrudgeStacks += stacks; unit.GrudgeAttackPenaltyPerStack = Math.Max(unit.GrudgeAttackPenaltyPerStack, penalty); unit.Attack = Math.Max(0, unit.Attack - penalty * stacks); } break;
+            case "APPLY_GRUDGE": foreach (var unit in OpposingUnits.Where(Eligible)) ApplyGrudge(unit, card); break;
             case "FORCE_MUTUAL_ATTACK": ForceOpponentsToAttack(); break;
             case "APPLY_CEASEFIRE": foreach (var unit in OpposingUnits.Where(unit => unit.Alive)) unit.CeasefireTurns = Param(card, "silence_turns", 2); break;
             case "RANDOM_CROSS_ATTACK": RandomCrossAttack(); break;
@@ -304,12 +476,40 @@ public sealed class CardApi(CardExecutionContext context)
         }
     }
 
+    private void ResolveVariableCost(string handler)
+    {
+        var state = Context.State;
+        var card = Context.Card.Definition;
+        bool player = Context.OwnerDeck.OwnerId == "player";
+        int x = player ? state.PlayerActionPoints : state.EnemyActionPoints;
+        bool free = Context.Card.RuntimeCostOverride == 0;
+        if (x < Param(card, "minimum_x", 1) && !free) { Cancel(); return; }
+        if (!free)
+        {
+            if (player) state.PlayerActionPoints = 0;
+            else state.EnemyActionPoints = 0;
+        }
+        if (handler == "CONSUME_AP_REFUND_NEXT")
+        {
+            int next = x + Param(card, "next_turn_set_offset", 1);
+            if (player) state.PlayerNextTurnActionPointsOverride = next;
+            else state.EnemyNextTurnActionPointsOverride = next;
+            return;
+        }
+        Draw(x + Param(card, "draw_offset", -1));
+        int gain = x + Param(card, "current_ap_gain_offset", 3);
+        int delta = Param(card, "next_turn_ap_delta", -2);
+        if (player) { state.PlayerActionPoints += gain; state.PlayerNextTurnBonus += delta; }
+        else { state.EnemyActionPoints += gain; state.EnemyNextTurnBonus += delta; }
+    }
+
     private void SetRandomActionPointsV2()
     {
         var player = Context.OwnerDeck.OwnerId == "player";
         if (Context.State.Random.NextDouble() < ParamFloat(Context.Card.Definition, "success_chance", .5f))
         {
-            if (player) Context.State.PlayerActionPoints = BattleState.DefaultActionPoints; else Context.State.EnemyActionPoints = BattleState.DefaultActionPoints;
+            var maximum = Context.State.CurrentPassiveEvent?.MaximumActionPoints ?? BattleState.DefaultActionPoints;
+            if (player) Context.State.PlayerActionPoints = maximum; else Context.State.EnemyActionPoints = maximum;
         }
         else if (player) Context.State.PlayerNextTurnBonus -= 3; else Context.State.EnemyNextTurnBonus -= 3;
     }

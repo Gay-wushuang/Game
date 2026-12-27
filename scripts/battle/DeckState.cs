@@ -45,12 +45,17 @@ public sealed class DeckState
     }
 
     public CardInstance? PeekPreparedTop() => DrawPile.Count == 0 ? null : DrawPile[^1];
-    public void Discard(CardInstance card) { if (!Hand.Remove(card)) return; card.Zone = CardInstance.ZoneKind.Discard; DiscardPile.Add(card); }
+    public void Discard(CardInstance card)
+    {
+        if (!Hand.Remove(card)) return;
+        if (card.IsTemporaryCopy || card.ExileAtTurnEnd) { Exile(card); return; }
+        DiscardPlaced(card);
+    }
     public void FinishPlayedCard(CardInstance card)
     {
         if (card.IsTemporaryCopy || card.ExileAtTurnEnd) Exile(card);
         else if (card.Definition.components.Lifecycle.OnResolve == CardLifecycleComponent.Exile) Exile(card);
-        else Discard(card);
+        else if (!DiscardPile.Contains(card)) { Hand.Remove(card); DiscardPlaced(card); }
     }
     public bool SetPassive(CardInstance card) { if (!Hand.Remove(card)) return false; card.Zone = CardInstance.ZoneKind.Set; card.FaceUp = false; return true; }
     public void DiscardPlaced(CardInstance card) { card.Zone = CardInstance.ZoneKind.Discard; card.FaceUp = true; DiscardPile.Add(card); }

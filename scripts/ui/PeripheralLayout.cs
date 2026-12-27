@@ -1,6 +1,6 @@
 using Godot;
 
-// Presentation used only by the peripheral pages; it does not alter the project theme.
+// Shared page layout. Control styles are also used by the battle HUD and dialogs.
 internal static class PeripheralLayout
 {
     internal static VBoxContainer Build(Control root, string title, string subtitle, string icon,
@@ -27,8 +27,8 @@ internal static class PeripheralLayout
         back.Pressed += onBack ?? (() => SceneRouter.Instance.Back());
         top.AddChild(AcademyArt.Emblem(icon));
         var heading = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill }; top.AddChild(heading);
-        heading.AddChild(Label(title, 36, new Color(.94f, .92f, .93f)));
-        heading.AddChild(Label(subtitle, 19, new Color(.80f, .85f, .94f)));
+        heading.AddChild(Label(title, 36, AcademyStyle.Paper));
+        heading.AddChild(Label(subtitle, 19, AcademyStyle.Muted));
         return column;
     }
     internal static PanelContainer Panel(Container parent, string frame = "panel_outer")
@@ -37,7 +37,7 @@ internal static class PeripheralLayout
         {
             SizeFlagsVertical = Control.SizeFlags.ExpandFill, TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
         };
-        panel.AddThemeStyleboxOverride("panel", AcademyArt.Box(frame));
+        panel.AddThemeStyleboxOverride("panel", AcademyStyle.Panel(frame == "panel_inner"));
         parent.AddChild(panel); return panel;
     }
     internal static Label Label(string text, int size, Color color)
@@ -46,58 +46,34 @@ internal static class PeripheralLayout
         {
             Text = text, AutowrapMode = TextServer.AutowrapMode.WordSmart, MouseFilter = Control.MouseFilterEnum.Ignore,
         };
+        label.ThemeTypeVariation = size >= 28 ? "SectionLabel" : "BodyLabel";
         label.AddThemeFontSizeOverride("font_size", size);
         label.AddThemeColorOverride("font_color", color);
         label.AddThemeColorOverride("font_shadow_color", new Color(.01f, .025f, .06f, .9f));
         label.AddThemeConstantOverride("shadow_offset_y", 2);
         return label;
     }
-    internal static Button Button(string name, string text, System.Action? action = null)
+    internal static Button Button(string name, string text, System.Action? action = null,
+        bool primary = false, bool destructive = false)
     {
         var button = new Button
         {
             Name = name, Text = text, CustomMinimumSize = new Vector2(0, 56),
             MouseDefaultCursorShape = Control.CursorShape.PointingHand,
         };
-        StyleButton(button);
+        AcademyStyle.Button(button, primary: primary, destructive: destructive);
         if (action != null) button.Pressed += action;
         return button;
     }
 
-    internal static void StyleButton(Button button)
-    {
-        button.TextureFilter = CanvasItem.TextureFilterEnum.Nearest;
-        if (button is not OptionButton) button.ThemeTypeVariation = "DenseButton";
-        button.AddThemeFontSizeOverride("font_size", 22);
-        button.AddThemeColorOverride("font_color", new Color(.95f, .96f, 1));
-        button.AddThemeColorOverride("font_hover_color", Colors.White);
-        button.AddThemeColorOverride("font_pressed_color", new Color(1, .89f, .58f));
-        button.AddThemeColorOverride("font_disabled_color", new Color(.65f, .70f, .79f));
-        foreach (var state in new[] { "normal", "hover", "pressed", "disabled" })
-            button.AddThemeStyleboxOverride(state, AcademyArt.Box($"button_{state}"));
-        button.AddThemeStyleboxOverride("hover_pressed", button.GetThemeStylebox("pressed"));
-        if (button is OptionButton options)
-        {
-            var popup = options.GetPopup();
-            popup.AddThemeStyleboxOverride("panel", AcademyArt.Box("panel_inner"));
-            popup.AddThemeStyleboxOverride("hover", AcademyArt.Box("button_hover"));
-            popup.AddThemeConstantOverride("v_separation", 14);
-        }
-    }
+    internal static void StyleButton(Button button) => AcademyStyle.Button(button);
 
     internal static void StyleInput(LineEdit input)
     {
         input.TextureFilter = CanvasItem.TextureFilterEnum.Nearest;
-        input.AddThemeStyleboxOverride("normal", AcademyArt.Box("button_normal"));
-        var focus = AcademyArt.Box("button_hover");
-        focus.DrawCenter = false;
-        input.AddThemeStyleboxOverride("focus", focus);
+        input.ThemeTypeVariation = "AcademyInput";
     }
 
-    internal static void StyleDialog(ConfirmationDialog dialog)
-    {
-        dialog.AddThemeStyleboxOverride("panel", AcademyArt.Box("panel_outer"));
-        StyleButton(dialog.GetOkButton());
-        StyleButton(dialog.GetCancelButton());
-    }
+    internal static void StyleDialog(ConfirmationDialog dialog, bool destructive = false) =>
+        AcademyStyle.Dialog(dialog, destructive);
 }

@@ -5,6 +5,12 @@ public partial class HeroDefinition : ContentDefinition
 {
     public enum HeroType { Vanguard, Assassin, Scout, Lawknoer }
     [ExportCategory("英雄战斗表现")]
+    [Export] public Texture2D? battle_portrait { get; set; }
+    // 半身图的面部横向中心，按原图宽度归一化。顶部有牵线等延伸物时让它接到画框边缘。
+    [Export(PropertyHint.Range, "0,1,0.001")] public float portrait_center_x { get; set; } = .5f;
+    [Export(PropertyHint.Range, "0,1,0.001")] public float portrait_eye_y { get; set; } = .222f;
+    [Export(PropertyHint.Range, "0.5,1.5,0.01")] public float portrait_zoom { get; set; } = 1f;
+    [Export] public bool portrait_bleed_top { get; set; }
     [Export] public Texture2D? idle_artwork { get; set; }
     [Export] public Texture2D? attack_artwork { get; set; }
     [Export] public Texture2D? skill_artwork { get; set; }

@@ -52,7 +52,7 @@ public partial class ArenaUi : Control
         _details = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         _details.AddThemeConstantOverride("separation", 15);
         scroll.AddChild(_details);
-        _enter = PeripheralLayout.Button("EnterArena", "确认卡组", StartMatch);
+        _enter = PeripheralLayout.Button("EnterArena", "确认卡组", StartMatch, primary: true);
         _enter.CustomMinimumSize = new(235, 62);
         _enter.SizeFlagsHorizontal = SizeFlags.ShrinkEnd;
         detailColumn.AddChild(_enter);

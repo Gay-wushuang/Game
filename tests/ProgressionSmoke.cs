@@ -141,7 +141,7 @@ public partial class ProgressionSmoke : Node
         AddChild(arena);
         await Frame();
         Press(arena.GetNode<Button>("%HeroBag"));
-        var choice = arena.GetNode<VBoxContainer>("%HeroList").GetChildren().OfType<Button>()
+        var choice = arena.GetNode<Container>("%HeroList").GetChildren().OfType<Button>()
             .First(button => button.Text.Contains(hero.display_name, StringComparison.Ordinal));
         Press(choice);
         var slot = arena.GetNode<HBoxContainer>("%AllyRow").GetChild<UnitSlot>(0);

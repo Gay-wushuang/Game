@@ -121,8 +121,8 @@ public sealed class BattleState
     public bool HasLivingHeroes(string ownerId)
     {
         if (ownerId == "player")
-            return PlayerUnits.Any(x => x.Alive) || PlayerReserveHeroCount > 0;
-        return EnemyUnits.Any(x => x.Alive) || EnemyReserveHeroCount > 0;
+            return PlayerUnits.Any(x => x.Alive && x.CountsForOutcome) || PlayerReserveHeroCount > 0;
+        return EnemyUnits.Any(x => x.Alive && x.CountsForOutcome) || EnemyReserveHeroCount > 0;
     }
 
     /// <summary>
@@ -181,8 +181,18 @@ public sealed class BattleState
 
     internal bool SetPassive(string ownerId, int slotIndex, CardInstance card)
     {
+        if (Passives.Any(placed => placed.Card.InstanceId == card.InstanceId)) return false;
         if (slotIndex < 0 || slotIndex >= PassiveGateCapacity || Passives.Count(placed => placed.OwnerId == ownerId) >= PassiveGateCapacity || Passives.Exists(placed => placed.OwnerId == ownerId && placed.SlotIndex == slotIndex)) return false;
         Passives.Add(new(ownerId, slotIndex, card)); return true;
+    }
+
+    public bool RestorePassive(string ownerId, int slotIndex, CardInstance card)
+    {
+        if (ownerId is not ("player" or "ai") || card.OwnerId != ownerId ||
+            card.Definition.card_kind != CardDefinition.CardKind.Passive) return false;
+        if (!SetPassive(ownerId, slotIndex, card)) return false;
+        card.Zone = CardInstance.ZoneKind.Set;
+        return true;
     }
 
     public int NextPassiveGateIndex(string ownerId)
@@ -195,14 +205,16 @@ public sealed class BattleState
 
     /// <summary>
     /// 完整验证并放置被动锦囊。先验证所有条件，再提交状态。
-    /// 验证项：卡非null、Passive类型、Owner匹配、卡在对应Deck的Hand中、Slot有效、目标英雄存在且Alive、该槽无已有Passive。
+    /// 验证手牌、阵营和独立战门。存档恢复使用 RestorePassive，保留已有的状态和计数。
     /// </summary>
     public bool TryPlacePassive(string ownerId, int slotIndex, CardInstance card, out string error)
     {
         error = "";
         if (card == null) { error = "卡牌不能为空"; return false; }
         if (card.Definition.card_kind != CardDefinition.CardKind.Passive) { error = "该锦囊不是被动类型"; return false; }
-        if (!card.OwnerId.Equals(ownerId, StringComparison.OrdinalIgnoreCase)) { error = "锦囊归属与放置阵营不匹配"; return false; }
+        if (ownerId is not ("player" or "ai") || card.OwnerId != ownerId) { error = "锦囊归属与放置阵营不匹配"; return false; }
+        if (!card.CanPlay) { error = "该锦囊尚在冷却中"; return false; }
+        if (Passives.Any(placed => placed.Card.InstanceId == card.InstanceId)) { error = "该锦囊已在战门中"; return false; }
         
         // 验证卡在对应Deck的Hand中
         var deck = (ownerId == "player") ? PlayerDeck : EnemyDeck;
@@ -213,7 +225,12 @@ public sealed class BattleState
         if (Passives.Count(placed => placed.OwnerId == ownerId) >= PassiveGateCapacity) { error = $"战门最多放置 {PassiveGateCapacity} 张伏牌"; return false; }
         if (Passives.Exists(placed => placed.OwnerId == ownerId && placed.SlotIndex == slotIndex)) { error = "该战门位置已被占用"; return false; }
         
-        // 所有验证通过，提交状态
+        // 牌回洗后再次设置，上一轮的计数、记录和强化不能延续。
+        card.RuntimeFlags.Remove("chain_enhanced");
+        card.RuntimeStrings.Remove("mirror_instance");
+        card.RuntimeInts.Remove("corrosion_count");
+        card.RuntimeInts.Remove("last_passive_turn");
+        if (card.Definition.handler_key == "DELAYED_FUSE") card.RuntimeInts["latent"] = 2;
         Passives.Add(new(ownerId, slotIndex, card));
         return true;
     }
@@ -226,11 +243,27 @@ public sealed class BattleState
 
     public void RemovePassive(CardInstance card) => Passives.RemoveAll(placed => placed.Card == card);
     public bool PreventsDiscard(string ownerId) => Passives.Any(placed => placed.OwnerId == ownerId && placed.Card.Definition.handler_key == "PREVENT_DISCARD");
-    public IEnumerable<PlacedPassive> MatchingPassives(string ownerId, string eventKey) => Passives.FindAll(placed => placed.OwnerId == ownerId && Array.Exists(placed.Card.Definition.trigger_keys, key => key == eventKey));
+    public IEnumerable<PlacedPassive> MatchingPassives(string ownerId, string eventKey)
+    {
+        // 复活先于最终防线。揭穿按设置时间选择一张，战门补位后槽号不代表先后。
+        var matches = Passives.Where(p => p.OwnerId == ownerId && p.Card.Definition.trigger_keys.Contains(eventKey));
+        if (eventKey == "PASSIVE_SET")
+        {
+            var oldest = matches.FirstOrDefault(p => p.Card.Definition.handler_key == "COUNTER_PASSIVE_SET");
+            matches = matches.Where(p => p.Card.Definition.handler_key != "COUNTER_PASSIVE_SET" || p == oldest);
+        }
+        return matches.OrderBy(p => p.Card.Definition.handler_key == "FINAL_DEFENSE").ThenBy(p => p.SlotIndex);
+    }
+
+    public int NextActiveCostIncrease(string ownerId) => RuntimeInts.GetValueOrDefault($"next_active_cost:{ownerId}");
+    public void IncreaseNextActiveCost(string ownerId, int amount) =>
+        RuntimeInts[$"next_active_cost:{ownerId}"] = NextActiveCostIncrease(ownerId) + amount;
+    public void ConsumeNextActiveCostIncrease(string ownerId) => RuntimeInts.Remove($"next_active_cost:{ownerId}");
+
     public void AdvanceTurn()
     {
         Turn++;
-        ExileExpiredCopies(PlayerDeck); ExileExpiredCopies(EnemyDeck);
+        // 临时牌在持有者的 DiscardRemainingHand 处理。反制时新获得的牌须保留到自己的行动回合。
         ReturnTemporaryCards(PlayerDeck, EnemyDeck); ReturnTemporaryCards(EnemyDeck, PlayerDeck);
         ResolveRoundDeadlines(PlayerUnits);
         ResolveRoundDeadlines(EnemyUnits);
@@ -255,15 +288,15 @@ public sealed class BattleState
             if (!unit.Alive) continue;
             unit.Hp = 0;
             foreach (var target in side.Where(target => target.Alive && target.CountsForOutcome))
-                DamageResolution.Apply(new(unit, target, null, damage, "RABBIT_EXPLOSION"), damage);
+                DamageResolution.Apply(new(unit, target, null, damage, "RABBIT_EXPLOSION"), DamageResolution.ModifyNormalDamage(target, damage));
         }
-    }
-    private static void ExileExpiredCopies(DeckState deck)
-    {
-        foreach (var card in deck.Hand.FindAll(card => card.ExileAtTurnEnd).ToList()) deck.Exile(card);
     }
     private static void ReturnTemporaryCards(DeckState current, DeckState original)
     {
-        foreach (var card in current.Hand.FindAll(card => card.ReturnToOriginalOwnerDiscardAtTurnEnd && card.OriginalOwnerId == original.OwnerId)) { current.Hand.Remove(card); original.ReceiveToDiscard(card); }
+        foreach (var card in current.Hand.FindAll(card => card.ReturnToOriginalOwnerDiscardAtTurnEnd && card.OriginalOwnerId == original.OwnerId))
+        {
+            if (card.IsTemporaryCopy || card.ExileAtTurnEnd) current.Exile(card);
+            else { current.Hand.Remove(card); original.ReceiveToDiscard(card); }
+        }
     }
 }

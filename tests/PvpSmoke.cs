@@ -15,6 +15,10 @@ public partial class PvpSmoke : Node
             await LocalHandover();
             await LanLobbyFlow();
             await PlayLanMatch();
+            // 让对战界面的临时 Godot 数组在引擎卸载前完成释放。
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
             GD.Print("PVP_SMOKE_OK");
             GetTree().Quit();
         }
@@ -57,10 +61,11 @@ public partial class PvpSmoke : Node
         CardTile[] Hand() => Find<HandFan>(lobby, "DuelHand").GetChildren().OfType<CardTile>().ToArray();
         // 「阵地」套牌中的这两种伏牌会留到受伤或死亡，换手时仍可检查保密性。
         static bool StaysAfterHandover(CardTile tile) => tile.Card.Definition.design_code is "TP-001" or "TP-004";
+        static string ExpectedArt(string id) => $"res://assets/art/cards/{id[5..]}/illustration.png";
         var hand = Hand();
-        Check(hand.Length == 4 && hand.All(tile => !tile.FaceDown &&
+        Check(hand.Length == 4 && hand.All(tile => !tile.FaceDown && tile.GetChild<CardVisual>(0).UsesPosterLayers &&
             tile.GetChild<CardVisual>(0).GetNode<TextureRect>("Illustration").Texture?.ResourcePath ==
-                $"res://assets/art/cards/illustrations/{tile.Card.Definition.id}.png" &&
+                ExpectedArt(tile.Card.Definition.id.ToString()) &&
             tile.GetChild<CardVisual>(0).GetNode<Label>("APValue").Text == CardTile.CostText(tile.Card)),
             "双人对战手牌缺少插画或实际费用。");
         var replace = hand.First(tile => !StaysAfterHandover(tile));

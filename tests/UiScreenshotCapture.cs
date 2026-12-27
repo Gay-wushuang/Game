@@ -42,11 +42,23 @@ public partial class UiScreenshotCapture : Node
                 RenderTargetUpdateMode = SubViewport.UpdateMode.Always
             };
             AddChild(viewport);
-            viewport.AddChild(GD.Load<PackedScene>(scene).Instantiate<Control>());
+            var page = GD.Load<PackedScene>(scene).Instantiate<Control>();
+            viewport.AddChild(page);
+            if (args.Contains("--heroes"))
+            {
+                page.GetNode<Button>("%PrevButton").EmitSignal(Button.SignalName.Pressed);
+                var hero = page.GetNode<GridContainer>("%CardGrid").GetChild<Button>(1);
+                hero.ButtonPressed = true;
+                hero.EmitSignal(Button.SignalName.Pressed);
+            }
             for (var frame = 0; frame < 8; frame++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-            var image = viewport.GetTexture().GetImage();
+            using var image = viewport.GetTexture().GetImage();
             var error = image.SavePng(output);
             if (error != Error.Ok) throw new InvalidOperationException($"截图保存失败：{error}");
+            viewport.QueueFree();
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
             GD.Print($"UI_SCREENSHOT_OK {output}");
             GetTree().Quit(0);
         }

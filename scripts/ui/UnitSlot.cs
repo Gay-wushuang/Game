@@ -13,160 +13,183 @@ public partial class UnitSlot : Control
     public string Side { get; set; } = "ally";
     public int SlotIndex { get; set; }
     public UnitState? Unit { get; private set; }
-    public string DisplayText => _info.Text;
-
+    public string DisplayText => _preview.Length == 0 ? "" : $"预计 {_preview}";
     private string _preview = "";
     private TextureRect _portrait = null!;
-    private Label _portraitPlaceholder = null!;
-    private ProgressBar _hpBar = null!;
-    private Label _hpText = null!;
-    private TextureRect _classIcon = null!;
-    private StyleBoxTexture _frame = null!;
-    private Texture2D _emptyIcon = null!;
-    private Texture2D _targetIcon = null!;
-    private Label _info = null!;
-    private Label _status = null!;
-    private Control _selectionHighlight = null!;
-    private Control _targetHighlight = null!;
-    private Button _interactionArea = null!;
-    private Button _contextSkillButton = null!;
+    private Control _portraitAnchor = null!;
+    private Tween? _portraitMotion;
+    private Label _placeholder = null!;
+    private Button _interactionArea = null!, _skill = null!;
+    private Control _caption = null!;
+    private Font _captionFont = null!;
+    private ShaderMaterial _crop = null!;
+    private int _placementHp;
+    private bool Previewing => _placement && _hovered && !Occupied;
+    private Texture2D? _classIcon;
     private bool _interactionEnabled = true;
-    private bool _selected, _hovered, _placement, _dragTarget;
-    public void SetPlacementHint(bool value) { _placement = value; UpdatePresentation(); }
-
-    private void UpdatePresentation()
-    {
-        if (!IsNodeReady()) return;
-        GetNode<Control>("Platform").Visible = false;
-        _selectionHighlight.Visible = false;
-        _targetHighlight.Visible = false;
-        _classIcon.Visible = Unit != null;
-        _hpText.Visible = Unit != null;
-        _portrait.SelfModulate = _selected ? new Color(1.2f, 1.2f, 1.2f) : _hovered ? new Color(1.1f, 1.1f, 1.1f) : Colors.White;
-        QueueRedraw();
-    }
-
-    public override void _Draw()
-    {
-        var target = _dragTarget || _preview.Length > 0;
-        var placement = _placement && Unit?.Alive != true;
-        var frame = new Rect2(1, 1, Size.X - 2, Size.Y - 2);
-        var highlight = _selected || placement || target;
-        _frame.ModulateColor = highlight ? new Color(1.6f, 1.55f, 1.3f) :
-            _hovered ? new Color(1.2f, 1.2f, 1.2f) : new Color(1, 1, 1, Unit == null ? .65f : .93f);
-        DrawStyleBox(_frame, frame);
-        if (Unit == null)
-        {
-            var size = placement ? 56 : 42;
-            var position = (Size - new Vector2(size, size)) / 2 - new Vector2(0, 8);
-            DrawTextureRect(_emptyIcon, new Rect2(position.Round(), new Vector2(size, size)), false,
-                new Color(1, 1, 1, placement ? 1 : .55f));
-        }
-        if (target || _selected)
-            DrawTextureRect(_targetIcon, new Rect2(Size.X - 52, 32, 36, 36), false);
-    }
+    private bool _showInfo, _allowSkill = true;
+    private bool _selected, _hovered, _placement, _dragTarget, _open;
+    private Tween? _fold;
+    private float _weight;
+    private bool Occupied => Unit?.Alive == true;
+    private bool Enemy => Side == "enemy";
+    public HeroCardInstance? PlacementHero { get; private set; }
 
     public override void _Ready()
     {
-        _portrait = GetNode<TextureRect>("%CharacterSprite");
-        _portraitPlaceholder = GetNode<Label>("%CharacterPlaceholder");
-        _hpBar = GetNode<ProgressBar>("%HpBar");
-        _hpText = GetNode<Label>("%HpText");
         TextureFilter = TextureFilterEnum.Nearest;
-        _frame = AcademyArt.Box(Side == "enemy" ? "slot_enemy" : "slot_ally", 0);
-        _emptyIcon = AcademyArt.Icon(Side == "enemy" ? "target" : "deploy");
-        _targetIcon = AcademyArt.Icon("target");
-        AcademyArt.StyleMeter(_hpBar, "hp");
-        _classIcon = GetNode<TextureRect>("%ClassIcon");
-        _info = GetNode<Label>("%UnitInfo");
-        _status = GetNode<Label>("%StatusIcons");
-        _selectionHighlight = GetNode<Control>("%SelectionHighlight");
-        _targetHighlight = GetNode<Control>("%TargetHighlight");
+        _portrait = GetNode<TextureRect>("%CharacterSprite");
+        _portraitAnchor = _portrait.GetParent<Control>();
+        _placeholder = GetNode<Label>("%CharacterPlaceholder");
+        _crop = new ShaderMaterial { Shader = GD.Load<Shader>("res://assets/ui/battle/panel_crop.gdshader") };
+        _portrait.Material = _crop;
+        _caption = GetNode<Control>("Caption");
+        SetNotifyTransform(true);
+        _captionFont = new FontVariation { BaseFont = GetThemeDefaultFont(), VariationEmbolden = .52f };
+        _caption.Draw += DrawCaption;
+        CreateStatusStrip();
         _interactionArea = GetNode<Button>("%InteractionArea");
-        _contextSkillButton = GetNode<Button>("%ContextSkillButton");
-        AcademyArt.BattleButton(_contextSkillButton, "attack", 19);
-        _contextSkillButton.Text = "技能";
-        _contextSkillButton.AddThemeFontSizeOverride("font_size", 15);
-        _interactionArea.Pressed += () => EmitSignal(SignalName.SlotChosen, this);
+        _skill = GetNode<Button>("%ContextSkillButton");
+        BattleDecoration.ButtonStyle(_skill, "attack", true);
+        foreach (var state in new[] { "normal", "hover", "pressed", "disabled", "focus" })
+            _interactionArea.AddThemeStyleboxOverride(state, new StyleBoxEmpty());
+        _interactionArea.Pressed += Activate;
         _interactionArea.MouseEntered += () => { _hovered = true; UpdatePresentation(); };
         _interactionArea.MouseExited += () => { _hovered = false; UpdatePresentation(); };
-        _contextSkillButton.Pressed += () => EmitSignal(SignalName.SkillRequested, this);
+        _skill.Pressed += () =>
+        {
+            if (!_skill.Disabled && Unit is { Alive: true, CeasefireTurns: <= 0 })
+                EmitSignal(SignalName.SkillRequested, this);
+        };
+        ItemRectChanged += LayoutArt;
         Refresh();
     }
 
     public void Activate() => EmitSignal(SignalName.SlotChosen, this);
     public void RequestDetail() { if (Unit != null) DetailRequested?.Invoke(this); }
-    public void SetInteractionEnabled(bool enabled)
+    public void SetInteractionEnabled(bool enabled) { _interactionEnabled = enabled; UpdatePresentation(); }
+    public void SetUnit(UnitState? value)
     {
-        _interactionEnabled = enabled;
-        if (!IsNodeReady()) return;
-        _interactionArea.Disabled = !enabled || (Unit == null && Side == "enemy");
-        _interactionArea.MouseFilter = enabled ? MouseFilterEnum.Stop : MouseFilterEnum.Ignore;
-        if (!enabled) _contextSkillButton.Visible = false;
-    }
-    public void SetUnit(UnitState? value) { Unit = value; _preview = ""; Refresh(); }
-    public void SetActionPreview(string value) { _preview = value; Refresh(); }
-    public void ClearActionPreview() { _preview = ""; if (IsNodeReady()) _targetHighlight.Visible = false; Refresh(); }
-    public void SetSelected(bool value)
-    {
-        _selected = value;
-        if (!IsNodeReady()) return;
-        _selectionHighlight.Visible = value;
-        _contextSkillButton.Visible = value && _interactionEnabled && Side == "ally" && Unit?.Alive == true;
-        if (_contextSkillButton.Visible)
+        if (value != Unit && _portraitMotion != null)
         {
-            _contextSkillButton.Disabled = Unit!.Cooldown > 0;
-            _contextSkillButton.TooltipText = Unit.Cooldown > 0 ? $"技能冷却剩余 {Unit.Cooldown} 回合" : "使用英雄技能";
+            _portraitMotion.Kill();
+            _portraitMotion = null;
+            _portraitAnchor.Position = Vector2.Zero;
         }
+        Unit = value;
+        _preview = "";
+        _classIcon = value == null ? null : AcademyArt.Icon(value.Type switch
+        {
+            "先锋" => "vanguard", "刺客" => "assassin", "斥候" => "scout",
+            "祭司" => "priest", _ => "spark"
+        });
+        Refresh();
+    }
+    public void SetActionPreview(string value) { _preview = value; UpdatePresentation(); }
+    public void ClearActionPreview() { _preview = ""; UpdatePresentation(); }
+    public void SetSelected(bool value) { _selected = value; UpdatePresentation(); }
+
+    public void SetBattleInfo(bool show, bool allowSkill)
+    {
+        if (_showInfo == show && _allowSkill == allowSkill) return;
+        _showInfo = show;
+        _allowSkill = allowSkill;
+        UpdatePresentation();
+    }
+    public void SetPlacementHint(HeroCardInstance? hero, int hpBonus = 0)
+    {
+        PlacementHero = hero;
+        _placementHp = hpBonus;
+        _placement = hero != null;
         UpdatePresentation();
     }
 
     public void Refresh()
     {
-        if (!IsNodeReady()) return;
-        var empty = Unit == null;
-        var portrait = empty ? null : ResolvePortrait(Unit!);
-        _portrait.Texture = portrait;
-        _portrait.FlipH = Side == "enemy";
-        _portrait.Visible = portrait != null;
-        _portraitPlaceholder.Visible = portrait == null;
-        _hpBar.Visible = !empty;
-        _hpText.Visible = !empty;
-        _classIcon.Visible = !empty;
-        _status.Visible = !empty;
-        _targetHighlight.Visible = !string.IsNullOrEmpty(_preview);
-        _interactionArea.Disabled = !_interactionEnabled || (empty && Side == "enemy");
-        _interactionArea.MouseFilter = _interactionEnabled ? MouseFilterEnum.Stop : MouseFilterEnum.Ignore;
-        _interactionArea.TooltipText = empty ? (Side == "ally" ? "选择英雄牌后点击这里部署" : "") : Unit!.Definition?.description ?? Unit.Name;
+        if (_portrait == null) return;
+        _portrait.Texture = Unit == null ? null : ResolvePortrait(Unit);
+        _portrait.FlipH = Enemy;
+        _portrait.Visible = _portrait.Texture != null && (Occupied || !_placement);
+        _placeholder.Text = Unit?.Name ?? "";
+        _placeholder.Visible = Unit != null && _portrait.Texture == null;
+        LayoutArt();
+        UpdatePresentation();
+    }
 
-        if (empty)
+    private void UpdatePresentation()
+    {
+        if (_portrait == null) return;
+        var enabled = _interactionEnabled && (Occupied || _placement);
+        _interactionArea.Disabled = !enabled;
+        _interactionArea.MouseFilter = enabled ? MouseFilterEnum.Pass : MouseFilterEnum.Ignore;
+        _interactionArea.MouseDefaultCursorShape = _placement && Occupied ? CursorShape.Forbidden : CursorShape.PointingHand;
+        MouseFilter = enabled ? MouseFilterEnum.Stop : MouseFilterEnum.Ignore;
+        _interactionArea.TooltipText = _placement
+            ? (Occupied ? $"{Unit!.Name} 已在此驻守" : $"部署至 {SlotIndex + 1} 号位")
+            : _showInfo && Unit is { } u ? $"{u.Name} · {u.Type}" + (Enemy ? "" : $"\nEXP {u.Exp}/{u.ExpToStar}") : "";
+        // 部署编号和落点预览与战况共用绘制层，不能跟随数值开关一起消失。
+        _caption.Visible = _placement || (_showInfo && Occupied);
+        RefreshStatusStrip();
+        _skill.Visible = _selected && _allowSkill && enabled && !Enemy && Occupied && !_placement;
+        if (_skill.Visible)
         {
-            _portraitPlaceholder.Text = "空位";
-            _info.Text = "";
-            _classIcon.Texture = null;
-            _status.Text = "";
-            Modulate = Colors.White;
-            UpdatePresentation();
+            _skill.Disabled = Unit!.CeasefireTurns > 0 || Unit.Cooldown > 0;
+            _skill.TooltipText = Unit.CeasefireTurns > 0 ? "沉默期间无法使用技能，仍可普通攻击"
+                : Unit.Cooldown > 0 ? $"技能冷却剩余 {Unit.Cooldown} 回合" : "使用英雄技能";
+        }
+        if (!Occupied)
+            _portrait.Texture = Previewing ? ResolvePortrait(PlacementHero!.State)
+                : !_placement && Unit != null ? ResolvePortrait(Unit) : null;
+        _portrait.Visible = _portrait.Texture != null && (Occupied || Previewing || !_placement);
+        _portrait.SelfModulate = Previewing ? new Color(1,1,1,.88f)
+            : _placement ? new Color(.85f,.88f,.92f)
+            : _selected ? new Color(1.18f,1.18f,1.18f) : _hovered ? new Color(1.09f,1.09f,1.09f) : Colors.White;
+        SetOpen(Occupied || _placement);
+        LayoutArt();
+    }
+
+    // Never remove/reorder slots. Their stretch weights animate the camera cuts;
+    // the save file, battle rules and card targets always retain their indices.
+    private void SetOpen(bool open)
+    {
+        if (GetParent() is not HBoxContainer) return;
+        if (_open == open)
+        {
+            if (!open && _fold == null) Hide();
             return;
         }
-
-        var unit = Unit!;
-        _portraitPlaceholder.Text = $"◆\n{unit.Name}";
-        _hpBar.MaxValue = Math.Max(1, unit.MaxHp);
-        _hpBar.Value = Math.Clamp(unit.Hp, 0, unit.MaxHp);
-        _hpText.Text = $"HP {unit.Hp}/{unit.MaxHp}  ·  ★{unit.Star}";
-        _classIcon.Texture = AcademyArt.Icon(unit.Type switch
+        _open = open;
+        _fold?.Kill();
+        if (open)
         {
-            "先锋" => "vanguard", "刺客" => "assassin", "斥候" => "scout", "祭司" => "priest",
-            _ => "spark"
-        });
-        _info.Text = unit.Alive
-            ? (string.IsNullOrEmpty(_preview) ? "" : $"预计：{_preview}")
-            : $"{unit.Name}　已击破\n{(Side == "ally" ? "可重新部署" : "等待AI部署")}";
-        _interactionArea.TooltipText = $"{unit.Name} · {unit.Type}\nHP {unit.Hp}/{unit.MaxHp}　ATK {unit.Attack}　EXP {unit.Exp}/{unit.ExpToStar}\n左键选择并查看详情";
-        _status.Text = StatusSummary(unit);
-        Modulate = unit.Alive ? Colors.White : Color.FromHtml("727986");
-        UpdatePresentation();
+            SetWeight(_weight);
+            Show();
+        }
+        _fold = CreateTween();
+        if (open)
+            _fold.TweenMethod(Callable.From<float>(SetWeight), _weight, 1f, .24)
+                .SetTrans(Tween.TransitionType.Back).SetEase(Tween.EaseType.Out);
+        else
+        {
+            // A brief tension before the unused gutters spring back into the border.
+            _fold.TweenMethod(Callable.From<float>(SetWeight), _weight, _weight * 1.06f, .065)
+                .SetTrans(Tween.TransitionType.Sine);
+            _fold.TweenMethod(Callable.From<float>(SetWeight), _weight * 1.06f, 0f, .265)
+                .SetTrans(Tween.TransitionType.Cubic).SetEase(Tween.EaseType.InOut);
+        }
+        _fold.TweenCallback(Callable.From(() =>
+        {
+            _fold = null;
+            if (!_open) { _hovered = false; Hide(); }
+        }));
+    }
+
+    private void SetWeight(float value)
+    {
+        _weight = value;
+        SizeFlagsStretchRatio = Mathf.Max(.001f, value);
+        Modulate = new Color(Colors.White, Mathf.Clamp(value * 2, 0, 1));
+        RedrawPanel();
     }
 
     private static Texture2D? ResolvePortrait(UnitState unit)
@@ -174,74 +197,122 @@ public partial class UnitSlot : Control
         // 召唤物不会分配英雄或怪物定义，续战时也通过同一个 ID 恢复。
         if (unit.Id == "summon_rabbit") return GD.Load<Texture2D>("res://assets/art/monsters/rabbit_battle.png");
         if (unit.Definition is not HeroDefinition hero) return unit.Definition?.artwork;
+        // 退场收拢期间也保持同一张特写。未配置半身像的英雄沿用五姿态小图。
+        if (hero.battle_portrait != null) return hero.battle_portrait;
         return unit.Alive
             ? hero.idle_artwork ?? hero.artwork
             : hero.defeated_artwork ?? hero.idle_artwork ?? hero.artwork;
     }
 
-    private static string StatusSummary(UnitState unit)
+    private string StatusSummary(UnitState unit)
     {
-        var values = new List<string>(5);
-        if (unit.Cooldown > 0) values.Add($"CD{unit.Cooldown}");
-        if (unit.ShieldTurns > 0) values.Add("盾");
-        if (unit.TauntTurns > 0) values.Add("嘲");
-        if (unit.DebuffTurns > 0) values.Add("弱");
-        if (unit.CeasefireTurns > 0) values.Add("停");
-        var visibleCount = Math.Min(4, values.Count);
+        var values = new List<string>(4);
+        var stats = unit.RuntimeInts;
+        if (unit.ShieldPoints > 0) values.Add($"盾{unit.ShieldPoints}");
+        else if (unit.ShieldTurns > 0) values.Add("盾");
+        if (unit.CeasefireTurns > 0) values.Add("沉默");
+        if (unit.RuntimeFlags.Contains("rest_no_attack")) values.Add("禁攻");
+        if (stats.TryGetValue("flame_marks", out int marks) && marks > 0) values.Add($"烈焰{marks}");
+        if (unit.GrudgeStacks > 0) values.Add($"怨恨{unit.GrudgeStacks}");
+        if (stats.ContainsKey("cicada_rounds")) values.Add("替身");
+        if (unit.RuntimeFlags.Contains("stealth")) values.Add("潜行");
+        if (unit.DamageTakenMultiplier > 1) values.Add("易伤");
+        if (stats.TryGetValue("charge_stacks", out int stacks) && stacks > 0) values.Add($"蓄力{stacks}");
+        if (unit.ExtraAttacksRemaining > 0) values.Add($"追击{unit.ExtraAttacksRemaining}");
+        if (stats.ContainsKey("breaker_bonus")) values.Add("破局");
+        if (unit.LinkTurns > 0) values.Add("绑定");
+        if (unit.TauntTurns > 0) values.Add("嘲讽");
+        if (unit.DebuffTurns > 0) values.Add("虚弱");
+        if (!Enemy && unit.Cooldown > 0) values.Add($"CD{unit.Cooldown}");
+        var visibleCount = Math.Min(2, values.Count);
         var result = string.Join(" · ", values.GetRange(0, visibleCount));
-        return values.Count > 4 ? $"{result} +{values.Count - 4}" : result;
+        return values.Count > visibleCount ? $"{result} +{values.Count - visibleCount}" : result;
     }
+
+    private static GodotObject? DragSource(Variant value) =>
+        value.VariantType == Variant.Type.Int && GodotObject.IsInstanceIdValid(value.AsUInt64())
+            ? GodotObject.InstanceFromId(value.AsUInt64()) : null;
 
     public override bool _CanDropData(Vector2 atPosition, Variant data)
     {
-        return _interactionEnabled && GodotObject.InstanceFromId(data.AsUInt64()) is CardTile { Card: not null } tile && CanAcceptCard(tile.Card);
+        if (!_interactionEnabled) return false;
+        return DragSource(data) switch
+        {
+            HeroReserveButton hero => !Enemy && !Occupied && _placement && hero.Hero == PlacementHero && _HasPoint(atPosition),
+            CardTile tile => tile.Card != null && CanAcceptCard(tile.Card),
+            _ => false
+        };
     }
 
     public override void _DropData(Vector2 atPosition, Variant data)
     {
-        if (GodotObject.InstanceFromId(data.AsUInt64()) is CardTile { Card: not null } tile) CardDropped?.Invoke(this, tile.Card);
+        if (!_CanDropData(atPosition, data)) return;
+        if (DragSource(data) is CardTile tile) CardDropped?.Invoke(this, tile.Card);
+        else Activate();
     }
 
     public override void _Notification(int what)
     {
         if (!IsNodeReady()) return;
-        if (what == NotificationDragBegin)
+        if (what == NotificationTransformChanged) _crop.SetShaderParameter("panel_origin",GlobalPosition);
+        if (what == NotificationDragBegin && DragSource(GetViewport().GuiGetDragData()) is CardTile tile)
         {
-            var data = GetViewport().GuiGetDragData();
-            var tile = GodotObject.InstanceFromId(data.AsUInt64()) as CardTile;
-            var legal = tile?.Card != null && CanAcceptCard(tile.Card);
-            _targetHighlight.Visible = legal;
-            _dragTarget = legal;
+            _dragTarget = tile.Card != null && CanAcceptCard(tile.Card);
+            if (!_dragTarget) Modulate = new Color(.55f,.55f,.6f,.78f);
             UpdatePresentation();
-            if (!legal) Modulate = new Color(.48f, .48f, .52f, .72f);
         }
         else if (what == NotificationDragEnd)
         {
             _dragTarget = false;
-            _targetHighlight.Visible = !string.IsNullOrEmpty(_preview);
-            Modulate = Unit?.Alive == false ? Color.FromHtml("727986") : Colors.White;
+            if (_open) Modulate = Colors.White;
             UpdatePresentation();
         }
     }
 
     private bool CanAcceptCard(CardInstance card)
     {
-        if (Unit?.Alive != true || card.Definition.target_kind == CardDefinition.TargetKind.None) return false;
+        if (!CardApi.Eligible(Unit) || card.Definition.card_kind == CardDefinition.CardKind.Passive ||
+            card.Definition.target_kind is CardDefinition.TargetKind.None or CardDefinition.TargetKind.AllEnemies
+                or CardDefinition.TargetKind.SelectCards or CardDefinition.TargetKind.SetGate) return false;
         var target = card.Definition.target_kind;
         return Side == "enemy"
             ? target is CardDefinition.TargetKind.Enemy or CardDefinition.TargetKind.AnyUnit or CardDefinition.TargetKind.AllyEnemyPair
             : target is not CardDefinition.TargetKind.Enemy and not CardDefinition.TargetKind.None;
     }
 
-    public async Task PlayDeployAnimation() { PivotOffset = Size / 2; Scale = new(.65f, .65f); Modulate = new(1.4f, 1.4f, 1.4f, 0); var tween = CreateTween().SetParallel().SetTrans(Tween.TransitionType.Back).SetEase(Tween.EaseType.Out); tween.TweenProperty(this, "scale", Vector2.One, .34); tween.TweenProperty(this, "modulate", Colors.White, .22); await ToSignal(tween, Tween.SignalName.Finished); }
-    public async Task PlayTargetFlash(Color? color = null) { var flash = color ?? new Color(1.45f, 1.2f, .55f); var tween = CreateTween(); tween.TweenProperty(this, "modulate", flash, .14); tween.TweenProperty(this, "modulate", Colors.White, .14); tween.TweenProperty(this, "modulate", flash, .14); tween.TweenProperty(this, "modulate", Colors.White, .14); await ToSignal(tween, Tween.SignalName.Finished); }
-    public Task PlayAttackPose() => PlayPose((Unit?.Definition as HeroDefinition)?.attack_artwork, new(1.55f, 1.25f, .55f));
-    public Task PlaySkillPose() => PlayPose((Unit?.Definition as HeroDefinition)?.skill_artwork, new(1.25f, 1.55f, 1.75f));
-    public Task PlayHitPose() => PlayPose((Unit?.Definition as HeroDefinition)?.hit_artwork, new(1.55f, .7f, .7f));
-
-    private async Task PlayPose(Texture2D? pose, Color flash)
+    public async Task PlayDeployAnimation()
     {
-        if (pose != null) _portrait.Texture = pose;
+        _portrait.Modulate = new Color(1.65f,1.65f,1.65f,.15f);
+        var tween = CreateTween().SetParallel();
+        tween.TweenProperty(_portrait,"modulate",Colors.White,.28);
+        tween.TweenProperty(_portrait,"scale",Vector2.One,.36).From(new Vector2(.82f,.82f))
+            .SetTrans(Tween.TransitionType.Back).SetEase(Tween.EaseType.Out);
+        await ToSignal(tween,Tween.SignalName.Finished);
+    }
+
+    public async Task PlayTargetFlash(Color? color = null) { var flash = color ?? new Color(1.45f, 1.2f, .55f); var tween = CreateTween(); tween.TweenProperty(this, "modulate", flash, .14); tween.TweenProperty(this, "modulate", Colors.White, .14); tween.TweenProperty(this, "modulate", flash, .14); tween.TweenProperty(this, "modulate", Colors.White, .14); await ToSignal(tween, Tween.SignalName.Finished); }
+    public Task PlayAttackPose() => PlayPose((Unit?.Definition as HeroDefinition)?.attack_artwork,
+        new(1.55f, 1.25f, .55f), new(.058f, -.037f));
+    public Task PlaySkillPose() => PlayPose((Unit?.Definition as HeroDefinition)?.skill_artwork,
+        new(1.25f, 1.55f, 1.75f), new(0, -.055f));
+    public Task PlayHitPose() => PlayPose((Unit?.Definition as HeroDefinition)?.hit_artwork,
+        new(1.55f, .7f, .7f), new(-.042f, .021f));
+
+    private async Task PlayPose(Texture2D? pose, Color flash, Vector2 motion)
+    {
+        if (Unit?.Definition is HeroDefinition { battle_portrait: not null })
+        {
+            // 只移动插画的父层，战位重排和受击反馈不会相互覆盖，斜切遮罩、数值与点击区不动。
+            var offset = motion * Size.Y;
+            if (!_portrait.FlipH) offset.X = -offset.X;
+            if (Enemy && motion.X != 0) offset.Y = -offset.Y;
+            _portraitMotion?.Kill();
+            _portraitMotion = CreateTween().SetTrans(Tween.TransitionType.Cubic).SetEase(Tween.EaseType.Out);
+            _portraitMotion.TweenProperty(_portraitAnchor, "position", offset.Round(), motion.X < 0 ? .07 : .14);
+            _portraitMotion.TweenProperty(_portraitAnchor, "position", Vector2.Zero, .34);
+            _portraitMotion.TweenCallback(Callable.From(() => { _portraitMotion = null; }));
+        }
+        else if (pose != null) { _portrait.Texture = pose; LayoutArt(); }
         await PlayTargetFlash(flash);
         Refresh();
     }

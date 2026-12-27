@@ -46,7 +46,8 @@ public partial class ModeSelect : Control
         button.Pressed += () => OpenMode(destination);
         var inset = new MarginContainer { MouseFilter = MouseFilterEnum.Ignore };
         button.AddChild(inset); inset.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        foreach (var side in new[] { "margin_left", "margin_right", "margin_top", "margin_bottom" }) inset.AddThemeConstantOverride(side, 20);
+        foreach (var side in new[] { "margin_left", "margin_right" }) inset.AddThemeConstantOverride(side, 32);
+        foreach (var side in new[] { "margin_top", "margin_bottom" }) inset.AddThemeConstantOverride(side, 20);
         var content = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore }; inset.AddChild(content);
         content.AddThemeConstantOverride("separation", 12);
         content.AddChild(new TextureRect

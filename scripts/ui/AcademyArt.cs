@@ -35,15 +35,10 @@ internal static class AcademyArt
         }
     }
 
-    internal static void BattleButton(Button button, string? icon = null, int width = 28)
+    internal static void BattleButton(Button button, string? icon = null, int width = AcademyStyle.DialogIcon)
     {
-        button.TextureFilter = CanvasItem.TextureFilterEnum.Nearest;
-        foreach (var state in new[] { "normal", "hover", "pressed", "disabled" })
-            button.AddThemeStyleboxOverride(state, Box($"button_{state}", 5));
-        if (icon == null) return;
-        button.Icon = Icon(icon);
-        button.AddThemeConstantOverride("icon_max_width", width);
-        button.AddThemeConstantOverride("h_separation", 6);
+        AcademyStyle.Button(button, compact: true, primary: true);
+        if (icon != null) AcademyStyle.Icon(button, icon, width);
     }
 
     internal static Texture2D Icon(string name) => GD.Load<Texture2D>($"{Root}icons/{name}.png");

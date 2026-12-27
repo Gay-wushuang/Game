@@ -75,7 +75,15 @@ public static class ExpansionCardRegressionTest
             var x = Setup(cards, "GATHERING_FORCE"); Resolve(x); Check(x.Source.Attack == 24 && x.Source.RuntimeInts["charge_stacks"] == 2, "TA-018蓄势待发错误");
         }
         {
-            var x = Setup(cards, "GRAFT_BUFF"); x.Target.RuntimeInts["flame_marks"] = 3; Resolve(x); Check(x.Source.RuntimeInts["flame_marks"] == 3 && !x.Target.RuntimeInts.ContainsKey("flame_marks"), "TA-019移花接木错误");
+            var x = Setup(cards, "GRAFT_BUFF");
+            x.Target.RuntimeInts["flame_marks"] = 3;
+            x.Target.RuntimeInts["charge_stacks"] = 2;
+            x.Target.RuntimeInts["charge_bonus"] = 4;
+            x.Target.Attack += 4;
+            Resolve(x);
+            Check(x.Source.Attack == 24 && x.Target.Attack == 20 && x.Source.RuntimeInts["charge_stacks"] == 2 &&
+                !x.Target.RuntimeInts.ContainsKey("charge_bonus") && x.Target.RuntimeInts["flame_marks"] == 3,
+                "TA-019 应转移蓄力和实际攻击增量，保留负面印记");
         }
         {
             var x = Setup(cards, "BURN_BOOKS"); var fodder = new CardInstance(cards[0]); x.Player.DiscardPile.Add(fodder); x.Selection.SelectedCardIds.Add(fodder.InstanceId); x.Selection.EnemySlots.Add(0); Resolve(x); Check(x.Player.ExilePile.Contains(fodder) && x.Target.Hp == 95, "TA-020焚书坑儒错误");

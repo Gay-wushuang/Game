@@ -11,6 +11,10 @@ public sealed class PassiveEventContext
     public int RedirectSlot { get; set; } = -1;
     public bool? PayContractWithLife { get; set; }
     public bool? DiscardForHardChoice { get; set; }
+    public CardInstance? SacrificeCard { get; set; }
+    public int MaximumActionPoints { get; init; } = BattleState.DefaultActionPoints;
+    public string RemovalReason { get; init; } = "";
+    public string RemovedByOwnerId { get; init; } = "";
     public UnitState? SourceUnit { get; init; }
     public int PendingDamage { get; set; }
     public int FinalHpDamage { get; set; }

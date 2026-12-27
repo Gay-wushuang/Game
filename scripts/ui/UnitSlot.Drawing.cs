@@ -1,0 +1,255 @@
+using Godot;
+using System.Collections.Generic;
+using static BattleDecoration;
+
+public partial class UnitSlot
+{
+    private static readonly Dictionary<string, Rect2> Bounds = new();
+    private Color Accent => Enemy ? Foe : Ally;
+    private bool Focused => _selected || _dragTarget || _preview.Length != 0 || Previewing;
+    private float RowWidth => GetParent() is Control row ? Mathf.Max(Size.X, row.Size.X) : Size.X;
+    private float Wide => Mathf.SmoothStep(.29f,.49f,Size.X / Mathf.Max(RowWidth,1));
+    private float Lean => Mathf.Min(64, Size.Y * .138f) * (Enemy ? -1 : 1);
+    private bool First => Position.X <= .5f;
+    private bool Last => Position.X + Size.X >= RowWidth - .5f;
+    private float Left(float t) => First ? 0 : (1 - t * 2) * Lean;
+    private float Right(float t) => Size.X + (Last ? 0 : (1 - t * 2) * Lean);
+    private float RowInset => Enemy && GetParent() is HBoxContainer row ? row.Position.X : 0;
+    private float Slope => -2 * Rise(Size.Y) / Mathf.Max(RowWidth + 2*RowInset, 1);
+    private float Cut(float x) => (Enemy ? Size.Y : 0) + Rise(Size.Y) + Slope * (RowInset + Position.X + x);
+    // The outside edge stays vertical. A shrinking end panel can otherwise
+    // cross its slanted neighbour at the bottom before the fold finishes.
+    private bool Drawable => Size.Y > 5 && Size.X > (First || Last ? Mathf.Abs(Lean) * 2 + 8 : 16);
+
+    public override bool _HasPoint(Vector2 p)
+    {
+        if (!_open || !Drawable) return false;
+        if (Enemy ? p.Y < 0 || p.Y >= Cut(p.X) : p.Y < Cut(p.X) || p.Y >= Size.Y * 1.48f) return false;
+        float t = p.Y / Size.Y;
+        return p.X >= Left(t) && p.X < Right(t);
+    }
+
+    // Solve x = x0 + lean * (1 - 2*y/h) and y = cut(x) at the same time.
+    private Vector2 Join(bool right)
+    {
+        float x0 = right ? Size.X : 0;
+        float lean = (right ? Last : First) ? 0 : Lean;
+        float y = Cut(x0 + lean) / (1 + 2 * lean * Slope / Size.Y);
+        return new(right ? Right(y/Size.Y) : Left(y/Size.Y), y);
+    }
+
+    private void RedrawPanel()
+    {
+        QueueRedraw();
+        _crop.SetShaderParameter("panel_origin", GlobalPosition);
+        _crop.SetShaderParameter("panel_size", Size);
+        _crop.SetShaderParameter("edge_slant", new Vector2(Left(0), Right(0) - Size.X));
+        _crop.SetShaderParameter("center_line", new Vector2(Cut(0), Slope));
+        _crop.SetShaderParameter("enemy", Enemy);
+        _crop.SetShaderParameter("placing", _placement);
+        _caption.QueueRedraw();
+    }
+
+    private float PortraitX
+    {
+        get
+        {
+            if (First && Last) return Size.X * .455f;
+            float bias = Enemy ? .085f : -.055f;
+            return Size.X * (.5f + (First ? bias : -bias) * Wide);
+        }
+    }
+
+    private void LayoutArt()
+    {
+        if (_portrait == null) return;
+        RedrawPanel();
+        var texture = _portrait.Texture;
+        if (texture == null || Size.Y < 2) return;
+        _skill.Position = new Vector2(Mathf.Max(12, Size.X - 148), Mathf.Max(12, Cut(Size.X-148) + 26));
+        var definition = Previewing ? PlacementHero?.Definition : Unit?.Definition as HeroDefinition;
+        bool closeup = definition != null && definition.battle_portrait == texture;
+        _crop.SetShaderParameter("closeup", closeup);
+        _crop.SetShaderParameter("tethered", closeup && definition!.portrait_bleed_top);
+        if (closeup)
+        {
+            LayoutPortrait(definition!, texture);
+            return;
+        }
+        _portrait.FlipH = Enemy;
+        if (!Bounds.TryGetValue(texture.ResourcePath, out var bounds))
+        {
+            using var image = texture.GetImage();
+            bounds = image?.GetUsedRect() ?? new Rect2I(0,0,128,160);
+            if (!bounds.HasArea()) bounds = new Rect2(Vector2.Zero, texture.GetSize());
+            Bounds[texture.ResourcePath] = bounds;
+        }
+        var hero = Previewing || Unit?.Definition is HeroDefinition;
+        float scale = Mathf.Min(7.35f, Size.Y / (bounds.Size.Y * (hero ? (Enemy ? .535f : .455f) : .84f)));
+        float x = Enemy ? texture.GetWidth() - bounds.GetCenter().X : bounds.GetCenter().X;
+        float center = PortraitX;
+        float top = Enemy ? Size.Y * .065f
+            : Cut(center) + Size.Y * (_placement ? .045f : -.103f);
+        _portrait.Size = (texture.GetSize() * scale).Round();
+        _portrait.Position = new Vector2(center - x * scale, top - bounds.Position.Y * scale).Round();
+        _portrait.PivotOffset = new Vector2(x * scale, bounds.Position.Y * scale + Size.Y * .44f);
+    }
+
+    private void LayoutPortrait(HeroDefinition hero, Texture2D texture)
+    {
+        // 按画格在整排中的实际位置朝向中央，空位收起后逻辑编号不参与取景。
+        float middle = Position.X + Size.X * .5f - RowWidth * .5f;
+        _portrait.FlipH = Mathf.Abs(middle) <= 1 ? !Enemy : middle < 0;
+        float share = Size.X / Mathf.Max(1, RowWidth);
+        float room = Mathf.SmoothStep(.2f, Enemy ? 1f / 3 : .25f, share);
+        float height = Size.Y * (Enemy ? Mathf.Lerp(1.185f, 1.365f, room) : Mathf.Lerp(1.37f, 1.45f, room)) * hero.portrait_zoom;
+        // 三人以上尽量保留牵线的外沿，同时保证窄格里仍能看清表情。
+        if (hero.portrait_bleed_top)
+            height = Mathf.Clamp(Size.X * .99f, Size.Y * 1.16f, height);
+        float top = Enemy
+            ? (hero.portrait_bleed_top ? 0 : Size.Y * Mathf.Lerp(First ? .145f : .066f, .055f, room))
+            : Cut(PortraitX) + Size.Y * (hero.portrait_bleed_top ? -.065f : _placement ? .045f : -.107f);
+
+        // 沿眼睛所在高度取斜切画格的中心。半身画布已预先构图，直接从原图采样到最终显示尺寸。
+        float eyeLine = (top + height * hero.portrait_eye_y) / Size.Y;
+        float center = PortraitX + (Left(eyeLine) + Right(eyeLine) - Size.X) * .5f;
+        _portrait.Size = new Vector2(height * texture.GetWidth() / texture.GetHeight(), height).Round();
+        float faceX = _portrait.Size.X * (_portrait.FlipH ? 1 - hero.portrait_center_x : hero.portrait_center_x);
+        _portrait.Position = new Vector2(center - faceX, top).Round();
+        _portrait.PivotOffset = new Vector2(faceX, height * .35f);
+    }
+
+    public override void _Draw()
+    {
+        if (!Drawable) return;
+        var w = Size.X;
+        var h = Size.Y;
+        var a = Join(false);
+        var b = Join(true);
+        var farL = Enemy ? new Vector2(Left(0),0) : new Vector2(Left(1.5f),h*1.5f);
+        var farR = Enemy ? new Vector2(Right(0),0) : new Vector2(Right(1.5f),h*1.5f);
+        var inset = Vector2.Down * (Enemy ? -1 : 1) * (Gutter / 2 + 2);
+        Vector2[] shape = [a+inset,b+inset,farR,farL];
+        var wash = Enemy ? new Color("e29376", .12f) : new Color("13556a",.13f);
+        if (_placement) wash = Previewing ? new Color(Ally,.38f) : new Color(Ink,Occupied ? .22f : .42f);
+        if (Focused && !_placement) wash = new Color(Accent,.2f);
+        var fade = new Color(wash, 0);
+        DrawPolygon(shape, [wash,wash,fade,fade]);
+        if (Occupied || Previewing)
+        {
+            // Ink accents follow the cut without reprinting the scenery in every frame.
+            for (int side = 0; side < 2; side++)
+            {
+                var edge = (side == 0 ? a : b) + inset;
+                var end = side == 0 ? farL : farR;
+                var sign = side == 0 ? 1 : -1;
+                for (int k=0; k<10; k++)
+                {
+                    var origin = edge.Lerp(end,.04f + .076f*k) + Vector2.Right*sign*8;
+                    var length = Mathf.Min(240,w*(.05f + (k*7%11)*.014f));
+                    var tip = origin.Lerp(new Vector2(PortraitX, h*.46f),length/w);
+                    DrawColoredPolygon([origin,tip,origin+Vector2.Down*(k%3==0 ? 4 : 1.5f)],
+                        new Color(Ink, .25f));
+                }
+            }
+        }
+        if (!Last)
+        {
+            var start = b + (farR-b).Normalized() * (Gutter*.5f);
+            DrawLine(start,farR,Ink,Gutter+5,true);
+            DrawLine(b,farR,Paper,Gutter-2,true);
+        }
+        if (Focused)
+        {
+            DrawLine(a+inset,b+inset,Accent,6,true);
+            if (!First) DrawLine(a+inset,farL,Accent,6,true);
+            if (!Last) DrawLine(b+inset,farR,Accent,6,true);
+        }
+    }
+
+
+
+    private void DrawCaption()
+    {
+        if (!Drawable || Size.X < 205) return;
+        var w = Size.X;
+        var h = Size.Y;
+        var font = _captionFont;
+        void Type(string text, float x, float baseline, int size, Color color, float width = -1, bool centered = false) =>
+            _caption.DrawString(font,new Vector2(x,baseline).Round(),text,
+                centered ? HorizontalAlignment.Center : HorizontalAlignment.Left,width,size,color);
+        void Strip(float x, float y, float width, float height, Color color, float tilt = 11) =>
+            _caption.DrawColoredPolygon([new(x+tilt,y),new(x+width,y),new(x+width-tilt,y+height),new(x,y+height)],color);
+
+        if (_placement)
+        {
+            var mark = Join(false) + new Vector2(15,26);
+            Strip(mark.X,mark.Y,61,38,Previewing ? Ally : new Color(Ink,.82f),8);
+            Type($"{SlotIndex+1:00}",mark.X,mark.Y+28,24,Previewing ? Ink : Paper,60,true);
+            if (!Occupied && !Previewing)
+            {
+                var cross = new Vector2(w*.5f, h*.5f);
+                var tint = new Color(Paper,.74f);
+                DrawCross(_caption,cross,tint);
+                return;
+            }
+        }
+
+        var unit = Previewing ? PlacementHero?.State : Unit;
+        if (unit == null || !Occupied && !Previewing) return;
+        var tone = _placement && Occupied ? new Color("c4d1d8") : Accent;
+        float y = _placement ? h*.66f : Enemy ? h*.425f + Cut(w/2)*.24f : h*.535f + Cut(w/2)*.24f;
+        float t = (y+38)/h;
+        float width = Mathf.Min(272, Right(t) - Left(t) - 48);
+        if (width < 200) return;
+        float x = (Left(t)+Right(t)-width)/2;
+        if (First && Last) x = PortraitX + Mathf.Min(w*.103f,212);
+        else if (Wide > 0)
+        {
+            bool labelRight = First;
+            float target = PortraitX + (labelRight ? 1 : -1) * 166 - (labelRight ? 0 : width);
+            x = Mathf.Lerp(x,target,Wide);
+        }
+        x = Mathf.Clamp(x,Left(t)+22,Right(t)-width-22);
+        int bonus = Previewing ? _placementHp : 0;
+        int hp = unit.Hp+bonus, max = unit.MaxHp+bonus;
+        Strip(x+4,y+5,width,76,new Color(Ink,.36f));
+        Strip(x,y,width,76,new Color(Ink,.96f));
+        if (!_placement)
+        {
+            Strip(x+4,y,53,33,tone,7);
+            Type($"{SlotIndex+1:00}",x+7,y+25,21,Ink,46,true);
+        }
+        var nx = _placement ? 20 : 66;
+        var nameWidth = width - nx - 74;
+        var nameSize = Mathf.Clamp(Mathf.FloorToInt(nameWidth / Mathf.Max(1, unit.Name.Length)), 14, 21);
+        Type(unit.Name,x+nx,y+25,nameSize,Paper,nameWidth);
+        Type($"攻 {unit.Attack}",x+width-77,y+25,17,Paper,72);
+        Type($"HP {hp}/{max}",x+18,y+57,18,Paper,width-66);
+        if (unit.Star > 0) Type($"★{unit.Star}",x+width-65,y+57,17,new Color("ffdb86"));
+        else if (_classIcon != null)
+            _caption.DrawTextureRect(_classIcon,new Rect2(x+width-49,y+36,24,24),false);
+        var ratio = Mathf.Clamp((float)hp/Mathf.Max(1,max),0,1);
+        Strip(x+1,y+68,width-14,7,new Color("455067"),1);
+        if (ratio > .01f) Strip(x+1,y+68,(width-14)*ratio,7,tone,1);
+        for (var i = 1; i < 5; i++) Strip(x+1+(width-14)*i/5f,y+68,4,7,Ink,2);
+        var note = Previewing ? (GetViewport().GuiIsDragging() ? "松开部署" : "点击部署")
+            : _preview.Length > 0 ? DisplayText : _placement ? "已驻守" : StatusSummary(unit);
+        if (note.Length > 0)
+        {
+            Strip(x+10,y-34,width-14,32,_preview.Length>0 ? new Color("ffcf78") : tone,7);
+            Type(note,x+14,y-11,17,Ink,width-32,true);
+        }
+        if (bonus != 0)
+        {
+            Strip(x-3,y+76,width-13,32,Ink,7);
+            Type($"队长加成   {unit.MaxHp} + {bonus}",x+1,y+99,17,Ally,width-22,true);
+        }
+    }
+
+    private static void DrawCross(Control layer, Vector2 p, Color tint)
+    {
+        layer.DrawLine(p-Vector2.Right*18,p+Vector2.Right*18,tint,4);
+        layer.DrawLine(p-Vector2.Down*18,p+Vector2.Down*18,tint,4);
+    }
+}

@@ -18,7 +18,7 @@ public static class DamageResolution
 {
     public static int ModifyNormalDamage(UnitState target, int amount)
     {
-        var modifier = target.DamageTakenMultiplier;
+        float modifier = 1f;
         if (target.Id == "hero_role_1")
         {
             var health = (float)target.Hp / Math.Max(1, target.MaxHp);
@@ -26,8 +26,12 @@ public static class DamageResolution
             if (target.RuntimeFlags.Contains("arena_training_armor")) armor = Math.Max(.58f, armor);
             modifier *= armor;
         }
-        return Math.Max(0, (int)MathF.Round(amount * modifier));
+        return Math.Max(0, CardApi.Round(amount * modifier));
     }
+
+    // 甲胄先减免，护盾吸收后只放大穿透的普通伤害。预览和致命伤害判定共用这个顺序。
+    public static int PreviewHpDamage(UnitState target, int modifiedAmount) =>
+        Math.Max(0, CardApi.Round(Math.Max(0, modifiedAmount - target.ShieldPoints) * target.DamageTakenMultiplier));
 
     public static DamageResult Apply(DamageRequest request, int modifiedAmount, bool cancelled = false)
     {
@@ -35,12 +39,13 @@ public static class DamageResolution
         if (cancelled || requested == 0) return new(requested, 0, 0, 0, cancelled);
         var incoming = Math.Max(0, modifiedAmount);
         var absorbed = request.BypassShield ? 0 : Math.Min(request.Target.ShieldPoints, incoming);
-        incoming -= absorbed;
+        incoming = request.Tag == "NORMAL" && !request.BypassShield && !request.IsLifeCost
+            ? PreviewHpDamage(request.Target, incoming) : incoming - absorbed;
         if (!request.IsLifeCost && request.Target.Alive && incoming >= request.Target.Hp && request.Target.RuntimeInts.Remove("cicada_rounds"))
         {
             var percent = request.Target.RuntimeInts.GetValueOrDefault("cicada_heal_pct", 15);
             request.Target.RuntimeInts.Remove("cicada_heal_pct");
-            request.Target.Hp = Math.Min(request.Target.MaxHp, request.Target.Hp + (int)MathF.Round(request.Target.MaxHp * percent / 100f));
+            request.Target.Hp = Math.Min(request.Target.MaxHp, request.Target.Hp + CardApi.Round(request.Target.MaxHp * percent / 100f));
             return new(requested, 0, 0, 0, true);
         }
         request.Target.ShieldPoints -= absorbed;

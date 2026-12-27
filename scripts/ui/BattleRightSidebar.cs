@@ -1,6 +1,5 @@
 using Godot;
 using System;
-using System.Linq;
 
 public partial class BattleRightSidebar : Control
 {
@@ -8,103 +7,115 @@ public partial class BattleRightSidebar : Control
 
 	public RightPanelMode Mode { get; private set; } = RightPanelMode.CommanderOverview;
 	public bool ShowingDetail => Mode != RightPanelMode.CommanderOverview;
+	public Func<CardInstance, int>? EffectiveCost { get; set; }
 
-	private Control _commanderOverview = null!;
+	private Control _commanderOverview = null!, _piles = null!;
 	private Control _detailView = null!;
 	private Label _detailTitle = null!;
 	private RichTextLabel _detailText = null!;
+	private CardInstance? _card;
+	private UnitState? _unit;
+	private double _elapsed;
 
 	public override void _Ready()
 	{
 		_commanderOverview = GetNode<Control>("%CommanderOverview");
 		_detailView = GetNode<Control>("%DetailView");
-		_detailView.AddThemeStyleboxOverride("panel", AcademyArt.Box("panel_inner", 0));
-		var commanders = GetNode<VBoxContainer>("CommanderOverview/CommanderContent");
-		var enemy = AcademyArt.Emblem("arena", 52);
-		var player = AcademyArt.Emblem("heroes", 52);
-		commanders.AddChild(enemy);
-		commanders.MoveChild(enemy, 0);
-		commanders.AddChild(player);
-		commanders.MoveChild(player, commanders.GetChildCount() - 2);
-		commanders.AddThemeConstantOverride("separation", 8);
+		_piles = GetNode<Control>("%Piles");
+		var ink = BattleDecoration.Panel(new Color(BattleDecoration.Ink, .94f), 0);
+		ink.BorderWidthLeft = 5;
+		ink.ShadowColor = new Color(BattleDecoration.Ink, .5f);
+		ink.ShadowOffset = new(5,5);
+		ink.ShadowSize = 2;
+		ink.CornerRadiusTopRight = 14;
+		ink.BorderColor = BattleDecoration.Ally;
+		_detailView.AddThemeStyleboxOverride("panel", ink);
+		var counter = BattleDecoration.Panel(new Color(BattleDecoration.Ink, .84f), 8);
+		counter.Skew = new Vector2(-.16f,0);
+		counter.BorderWidthLeft = 4;
+		counter.BorderColor = BattleDecoration.Foe;
+		_commanderOverview.AddThemeStyleboxOverride("panel", counter);
+		_commanderOverview.GetNode<Label>("CommanderContent/EnemyCommander")
+			.AddThemeColorOverride("font_color", BattleDecoration.Foe);
 		_detailTitle = GetNode<Label>("%DetailTitle");
 		_detailText = GetNode<RichTextLabel>("%DetailText");
+		_detailText.AddThemeConstantOverride("line_separation", 2);
+		_detailText.AddThemeConstantOverride("paragraph_separation", 3);
+		_detailText.AddThemeFontSizeOverride("normal_font_size", 16);
+		_detailText.AddThemeFontSizeOverride("bold_font_size", 16);
+		_detailText.AddThemeColorOverride("default_color", new Color("f2eee3"));
+		_detailTitle.AddThemeColorOverride("font_color", BattleDecoration.Ally);
 		GetNode<Button>("%CloseDetailButton").Pressed += ShowCommanderOverview;
 		ShowCommanderOverview();
 	}
 
 	public void ShowCommanderOverview()
 	{
+		_card = null;
+		_unit = null;
+		SetProcess(false);
 		Mode = RightPanelMode.CommanderOverview;
 		_commanderOverview.Visible = true;
 		_detailView.Visible = false;
+		_piles.Visible = true;
 	}
 
 	public void ShowCard(CardInstance card)
 	{
-		var definition = card.Definition;
-		var type = definition.card_kind == CardDefinition.CardKind.Passive ? "被动锦囊" : "主动锦囊";
-		var tags = definition.tags.Length == 0 ? "无" : string.Join("、", definition.tags);
-		ShowDetail(RightPanelMode.CardDetail, definition.display_name,
-			$"[b]费用[/b]　{CardTile.CostText(card)} AP\n[b]类型[/b]　{type}\n[b]目标[/b]　{TargetName(definition.target_kind)}\n\n[b]完整效果[/b]\n{definition.rules_text}\n\n[b]关键词[/b]　{tags}\n\n[color=8fa3b8]{definition.description}[/color]");
+		_card = card;
+		_unit = null;
+		ShowDetail(RightPanelMode.CardDetail);
 	}
 
 	public void ShowUnit(UnitState unit, bool enemy)
 	{
-		if (enemy) ShowEnemyDetail(unit);
-		else ShowHeroDetail(unit);
+		_card = null;
+		_unit = unit;
+		ShowDetail(enemy ? RightPanelMode.EnemyDetail : RightPanelMode.HeroDetail);
 	}
 
-	private void ShowEnemyDetail(UnitState unit)
+	public override void _Process(double delta)
 	{
-		ShowDetail(RightPanelMode.EnemyDetail, unit.Name,
-			$"[b]职业 / 类型[/b]　{unit.Type}\n[b]HP[/b]　{unit.Hp} / {unit.MaxHp}\n[b]攻击[/b]　{unit.Attack}\n[b]公开状态[/b]　{BuildStatus(unit)}\n\n[b]公开意图[/b]　暂无\n\n[b]已发动 / 已知技能[/b]　暂无公开信息");
+		_elapsed += delta;
+		if (_elapsed < .2 || !_detailView.IsVisibleInTree()) return;
+		_elapsed = 0;
+		RefreshDetail();
 	}
 
-	private void ShowHeroDetail(UnitState unit)
+	private void RefreshDetail()
 	{
-		if (unit.Definition is not HeroDefinition definition)
+		string text;
+		if (_card is { } card)
 		{
-			ShowDetail(RightPanelMode.HeroDetail, unit.Name,
-				$"[b]类型[/b]　{unit.Type}\n[b]HP[/b]　{unit.Hp} / {unit.MaxHp}\n[b]攻击[/b]　{unit.Attack}\n[b]状态[/b]　{BuildStatus(unit)}");
-			return;
+			_detailTitle.Text = BattleReadout.MayRead(card) ? card.Definition.display_name : "未公开";
+			var cost = card.OwnerId == "player" && card.Zone == CardInstance.ZoneKind.Hand ? EffectiveCost?.Invoke(card) : null;
+			text = BattleReadout.Card(card, cost);
 		}
-		ShowDetail(RightPanelMode.HeroDetail, unit.Name,
-			$"[b]职业[/b]　{unit.Type}\n[b]HP[/b]　{unit.Hp} / {unit.MaxHp}\n[b]攻击[/b]　{unit.Attack}\n[b]星级[/b]　★{unit.Star}\n[b]EXP[/b]　{unit.Exp} / {unit.ExpToStar}\n[b]状态[/b]　{BuildStatus(unit)}\n\n[b]技能[/b]\n{definition.skill_1_text}\n{definition.skill_2_text}\n\n[b]被动[/b]\n{definition.passive_text}\n\n[b]队长能力[/b]\n{definition.leader_bonus_text}");
+		else if (_unit is { } unit)
+		{
+			_detailTitle.Text = unit.Name;
+			text = BattleReadout.Unit(unit, Mode == RightPanelMode.EnemyDetail);
+		}
+		else return;
+		// 同一选择在结算中更新数据时，不重复排版，也不把玩家翻到的说明卷回顶部。
+		if (_detailText.Text == text) return;
+		var scroll = _detailText.GetVScrollBar();
+		var offset = scroll.Value;
+		_detailText.Text = text;
+		scroll.Value = offset;
 	}
 
-	private void ShowDetail(RightPanelMode mode, string title, string bbcode)
+	private void ShowDetail(RightPanelMode mode)
 	{
 		Mode = mode;
-		_detailTitle.Text = title;
-		_detailText.Text = bbcode;
-		_commanderOverview.Visible = false;
+		_elapsed = 0;
+		SetProcess(true);
+		_detailTitle.AddThemeColorOverride("font_color", mode == RightPanelMode.EnemyDetail ? BattleDecoration.Foe : BattleDecoration.Ally);
+		RefreshDetail();
+		// 下角的说明和牌堆互斥，敌方最后一格仍可完整点击。
+		_piles.Visible = false;
 		_detailView.Visible = true;
+		_detailText.ScrollToLine(0);
 	}
 
-	private static string TargetName(CardDefinition.TargetKind target) => target switch
-	{
-		CardDefinition.TargetKind.SelfHero => "自身英雄",
-		CardDefinition.TargetKind.AllyHero => "我方英雄",
-		CardDefinition.TargetKind.Enemy => "敌方英雄",
-		CardDefinition.TargetKind.AnyUnit => "任意单位",
-		CardDefinition.TargetKind.AllyEnemyPair => "我方与敌方英雄",
-		CardDefinition.TargetKind.SetSlot => "英雄槽",
-		_ => "无需目标"
-	};
-
-	private static string BuildStatus(UnitState unit)
-	{
-		string[] values =
-		[
-			unit.Cooldown > 0 ? $"冷却 {unit.Cooldown}" : "",
-			unit.SkillTurns > 0 ? $"技能 {unit.SkillTurns}回合" : "",
-			unit.TauntTurns > 0 ? $"嘲讽 {unit.TauntTurns}回合" : "",
-			unit.ShieldTurns > 0 ? $"护盾 {Mathf.RoundToInt(unit.ShieldRatio * 100)}%" : "",
-			unit.DebuffTurns > 0 ? $"减益 {unit.DebuffTurns}回合" : "",
-			unit.CeasefireTurns > 0 ? $"停战 {unit.CeasefireTurns}回合" : ""
-		];
-		var active = values.Where(value => value.Length > 0).ToArray();
-		return active.Length == 0 ? "正常" : string.Join("、", active);
-	}
 }

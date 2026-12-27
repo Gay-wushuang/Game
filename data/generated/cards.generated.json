@@ -1449,7 +1449,7 @@
     "card_id": "card_graft_buff",
     "name": "移花接木",
     "card_kind": "ACTIVE",
-    "rules_text": "从目标敌方英雄转移1个可转移正面状态给使用者英雄。",
+    "rules_text": "将敌方1个可转移增益交给己方当前攻击最高的存活英雄，并列取最左。使用者4星起最多转移2个。",
     "keywords": [
       "扩展包v2"
     ],

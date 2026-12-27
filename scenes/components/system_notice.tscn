@@ -1,34 +1,12 @@
-[gd_scene load_steps=6 format=3]
+[gd_scene load_steps=5 format=3]
 
 [ext_resource type="Script" path="res://scripts/ui/SystemNotice.cs" id="1"]
+[ext_resource type="Texture2D" path="res://assets/art/ui/academy/icons/spark.png" id="2"]
 
 [sub_resource type="StyleBoxFlat" id="DimStyle"]
 bg_color = Color(0.03, 0.05, 0.08, 0.6)
 
-[sub_resource type="StyleBoxFlat" id="PanelStyle"]
-bg_color = Color(0.055, 0.065, 0.085, 0.97)
-border_width_left = 1
-border_width_top = 1
-border_width_right = 1
-border_width_bottom = 1
-border_color = Color(0.55, 0.59, 0.64, 0.65)
-corner_radius_top_left = 8
-corner_radius_top_right = 8
-corner_radius_bottom_right = 8
-corner_radius_bottom_left = 8
-
 [sub_resource type="StyleBoxEmpty" id="EmptyStyle"]
-
-[sub_resource type="Gradient" id="Gradient_bg"]
-offsets = PackedFloat32Array(0, 1)
-colors = PackedColorArray(0.0588235, 0.0980392, 0.137255, 1, 0.121569, 0.164706, 0.219608, 1)
-
-[sub_resource type="GradientTexture2D" id="GradientTexture2D_bg"]
-gradient = SubResource("Gradient_bg")
-width = 1920
-height = 1080
-fill_from = Vector2(0, 0)
-fill_to = Vector2(1920, 1080)
 
 [node name="SystemNotice" type="Control"]
 visible = false
@@ -65,84 +43,50 @@ grow_vertical = 2
 mouse_filter = 2
 theme_override_styles/panel = SubResource("DimStyle")
 
-[node name="Panel" type="Panel" parent="CanvasLayer/Backdrop"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(560, 240)
-anchors_preset = 8
-anchor_left = 0.5
-anchor_top = 0.5
-anchor_right = 0.5
-anchor_bottom = 0.5
-offset_left = -280.0
-offset_top = -120.0
-offset_right = 280.0
-offset_bottom = 120.0
-grow_horizontal = 2
-grow_vertical = 2
-mouse_filter = 1
-theme_override_styles/panel = SubResource("PanelStyle")
-
-[node name="Accent" type="ColorRect" parent="CanvasLayer/Backdrop/Panel"]
-custom_minimum_size = Vector2(560, 6)
-anchors_preset = 10
-anchor_right = 1.0
-offset_bottom = 6.0
-grow_horizontal = 2
-mouse_filter = 2
-color = Color(0.72, 0.13, 0.2, 1)
-
-[node name="Icon" type="Label" parent="CanvasLayer/Backdrop/Panel"]
-theme_type_variation = &"DisplayLabel"
-anchors_preset = 8
-anchor_left = 0.5
-anchor_top = 0.5
-anchor_right = 0.5
-anchor_bottom = 0.5
-offset_top = -52.0
-offset_bottom = 4.0
-grow_horizontal = 2
-grow_vertical = 2
-mouse_filter = 2
-theme_override_font_sizes/font_size = 40
-theme_override_colors/font_color = Color(0.86, 0.23, 0.29, 1)
-text = "◆"
-horizontal_alignment = 1
-vertical_alignment = 1
-
-[node name="Message" type="Label" parent="CanvasLayer/Backdrop/Panel"]
-theme_type_variation = &"DisplayLabel"
-unique_name_in_owner = true
-anchors_preset = 8
-anchor_left = 0.5
-anchor_top = 0.5
-anchor_right = 0.5
-anchor_bottom = 0.5
-offset_left = -248.0
-offset_top = 8.0
-offset_right = 248.0
-offset_bottom = 76.0
-grow_horizontal = 2
-grow_vertical = 2
-mouse_filter = 2
-theme_override_font_sizes/font_size = 30
-text = "敬请期待"
-autowrap_mode = 2
-horizontal_alignment = 1
-vertical_alignment = 1
-
-[node name="Hint" type="Label" parent="CanvasLayer/Backdrop/Panel"]
-theme_type_variation = &"BodyLabel"
-anchors_preset = 12
+[node name="Center" type="CenterContainer" parent="CanvasLayer/Backdrop"]
+anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_left = 12.0
-offset_top = -30.0
-offset_right = -12.0
-offset_bottom = -8.0
 grow_horizontal = 2
-grow_vertical = 0
+grow_vertical = 2
 mouse_filter = 2
-theme_override_colors/font_color = Color(1, 1, 1, 0.45)
+
+[node name="Panel" type="PanelContainer" parent="CanvasLayer/Backdrop/Center"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(560, 224)
+layout_mode = 2
+mouse_filter = 2
+
+[node name="Body" type="VBoxContainer" parent="CanvasLayer/Backdrop/Center/Panel"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 18
+alignment = 1
+
+[node name="Icon" type="TextureRect" parent="CanvasLayer/Backdrop/Center/Panel/Body"]
+custom_minimum_size = Vector2(48, 48)
+layout_mode = 2
+mouse_filter = 2
+texture_filter = 1
+texture = ExtResource("2")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="Message" type="Label" parent="CanvasLayer/Backdrop/Center/Panel/Body"]
+unique_name_in_owner = true
+theme_type_variation = &"SectionLabel"
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/line_spacing = 5
+text = "敬请期待"
+autowrap_mode = 3
+horizontal_alignment = 1
+
+[node name="Hint" type="Label" parent="CanvasLayer/Backdrop/Center/Panel/Body"]
+theme_type_variation = &"BodyLabel"
+layout_mode = 2
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.705882, 0.764706, 0.843137, 1)
 theme_override_font_sizes/font_size = 18
-text = "点击任意处关闭"
+text = "单击或按 Esc 关闭"
 horizontal_alignment = 1

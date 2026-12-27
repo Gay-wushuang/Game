@@ -35,7 +35,7 @@ public partial class SettingsUi : Control
         {
             if (!DisplaySettings.Set(mode.Selected == 1, DisplaySettings.Resolutions[resolution.Selected]))
                 SystemNotice.Instance.Show("显示已修改，但设置无法保存");
-        }));
+        }, primary: true));
         content.AddChild(PeripheralLayout.Label("窗口会在显示器可用范围内等比缩放。", 18, new Color(.65f, .65f, .70f)));
     }
     private static void AddVolume(VBoxContainer content, string title, string nodeName, string busName)

@@ -39,7 +39,7 @@ public partial class ChallengeUi : Control
         _details.AddThemeConstantOverride("separation", 16);
         scroll.AddChild(_details);
 
-        _start = PeripheralLayout.Button("StartChallenge", "确认卡组", Start);
+        _start = PeripheralLayout.Button("StartChallenge", "确认卡组", Start, primary: true);
         _start.SizeFlagsHorizontal = SizeFlags.ShrinkEnd;
         _start.CustomMinimumSize = new Vector2(260, 64);
         shell.AddChild(_start);

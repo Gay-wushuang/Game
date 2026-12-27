@@ -1,7 +1,67 @@
-[gd_resource type="Theme" load_steps=3 format=3]
+[gd_resource type="Theme" load_steps=11 format=3]
 
 [ext_resource type="FontFile" path="res://assets/fonts/chill_bitmap_16px.ttf" id="1_body"]
 [ext_resource type="FontFile" path="res://assets/fonts/chill_bitmap_7px.ttf" id="2_display"]
+
+[sub_resource type="FontVariation" id="BodyBold"]
+base_font = ExtResource("1_body")
+variation_embolden = 0.5
+
+[sub_resource type="FontVariation" id="HudDisplay"]
+base_font = ExtResource("2_display")
+variation_embolden = 0.55
+variation_transform = Transform2D(1, 0, 0.09, 1, 0, 0)
+
+[sub_resource type="StyleBoxFlat" id="PaperNote"]
+bg_color = Color(0.047059, 0.078431, 0.137255, 0.98)
+content_margin_left = 15.0
+content_margin_right = 12.0
+content_margin_top = 10.0
+content_margin_bottom = 10.0
+border_width_left = 4
+border_color = Color(0.337255, 0.917647, 0.819608, 1)
+
+[sub_resource type="StyleBoxFlat" id="InkField"]
+bg_color = Color(0.098039, 0.164706, 0.25098, 1)
+content_margin_left = 10.0
+content_margin_right = 10.0
+content_margin_top = 6.0
+content_margin_bottom = 6.0
+border_width_bottom = 2
+border_color = Color(0.337255, 0.427451, 0.541176, 1)
+
+[sub_resource type="StyleBoxFlat" id="Focus"]
+draw_center = false
+border_color = Color(1, 0.819608, 0.486275, 1)
+border_width_left = 2
+border_width_right = 2
+border_width_top = 2
+border_width_bottom = 2
+
+[sub_resource type="StyleBoxFlat" id="Hover"]
+bg_color = Color(0.14902, 0.270588, 0.34902, 1)
+border_width_left = 3
+border_color = Color(1, 0.819608, 0.486275, 1)
+
+[sub_resource type="StyleBoxFlat" id="Selected"]
+bg_color = Color(0.086275, 0.301961, 0.321569, 1)
+border_width_left = 4
+border_color = Color(0.337255, 0.917647, 0.819608, 1)
+
+[sub_resource type="StyleBoxFlat" id="InkWindow"]
+bg_color = Color(0.098039, 0.164706, 0.25098, 1)
+expand_margin_top = 36.0
+expand_margin_left = 3.0
+expand_margin_right = 3.0
+expand_margin_bottom = 3.0
+border_color = Color(0.047059, 0.078431, 0.137255, 1)
+border_width_left = 3
+border_width_top = 3
+border_width_right = 3
+border_width_bottom = 3
+shadow_size = 2
+shadow_color = Color(0.047059, 0.078431, 0.137255, 0.68)
+shadow_offset = Vector2(5, 6)
 
 [resource]
 default_font = ExtResource("1_body")
@@ -16,8 +76,9 @@ LineEdit/fonts/font = ExtResource("1_body")
 LineEdit/font_sizes/font_size = 16
 OptionButton/fonts/font = ExtResource("1_body")
 OptionButton/font_sizes/font_size = 16
+OptionButton/constants/arrow_margin = 16
 RichTextLabel/fonts/normal_font = ExtResource("1_body")
-RichTextLabel/fonts/bold_font = ExtResource("1_body")
+RichTextLabel/fonts/bold_font = SubResource("BodyBold")
 RichTextLabel/fonts/italics_font = ExtResource("1_body")
 RichTextLabel/fonts/bold_italics_font = ExtResource("1_body")
 RichTextLabel/fonts/mono_font = ExtResource("1_body")
@@ -30,11 +91,50 @@ TextEdit/fonts/font = ExtResource("1_body")
 TextEdit/font_sizes/font_size = 16
 TooltipLabel/fonts/font = ExtResource("1_body")
 TooltipLabel/font_sizes/font_size = 16
+TooltipLabel/colors/font_color = Color(1, 0.964706, 0.898039, 1)
+TooltipPanel/styles/panel = SubResource("PaperNote")
+PopupMenu/styles/panel = SubResource("PaperNote")
+PopupMenu/styles/hover = SubResource("Hover")
+PopupMenu/font_sizes/font_size = 18
+PopupMenu/colors/font_color = Color(1, 0.964706, 0.898039, 1)
+PopupMenu/constants/v_separation = 14
+ItemList/styles/panel = SubResource("InkField")
+ItemList/styles/selected = SubResource("Selected")
+ItemList/styles/selected_focus = SubResource("Selected")
+ItemList/styles/hovered_selected = SubResource("Selected")
+ItemList/styles/hovered_selected_focus = SubResource("Selected")
+ItemList/styles/hovered = SubResource("Hover")
+ItemList/styles/focus = SubResource("Focus")
+ItemList/constants/v_separation = 10
+ItemList/font_sizes/font_size = 18
+Window/styles/embedded_border = SubResource("InkWindow")
+Window/styles/embedded_unfocused_border = SubResource("InkWindow")
+Window/constants/title_height = 36
+Window/constants/close_v_offset = 24
+Window/colors/title_color = Color(1, 0.964706, 0.898039, 1)
+Window/fonts/title_font = SubResource("BodyBold")
+Window/font_sizes/title_font_size = 20
+AcademyInput/base_type = &"LineEdit"
+AcademyInput/styles/normal = SubResource("InkField")
+AcademyInput/styles/focus = SubResource("Focus")
+AcademyInput/font_sizes/font_size = 20
+AcademyInput/colors/font_color = Color(1, 0.964706, 0.898039, 1)
+DialogLabel/base_type = &"Label"
+DialogLabel/fonts/font = ExtResource("1_body")
+DialogLabel/font_sizes/font_size = 19
+DialogLabel/colors/font_color = Color(1, 0.964706, 0.898039, 1)
+DialogLabel/constants/line_spacing = 4
+SectionLabel/base_type = &"Label"
+SectionLabel/fonts/font = SubResource("BodyBold")
+SectionLabel/font_sizes/font_size = 28
+HudButton/base_type = &"Button"
+HudButton/fonts/font = SubResource("HudDisplay")
+HudButton/font_sizes/font_size = 18
 DisplayLabel/base_type = &"Label"
 DisplayLabel/fonts/font = ExtResource("2_display")
 DisplayLabel/font_sizes/font_size = 28
 DisplayButton/base_type = &"Button"
-DisplayButton/fonts/font = ExtResource("2_display")
+DisplayButton/fonts/font = SubResource("BodyBold")
 DisplayButton/font_sizes/font_size = 28
 DenseButton/base_type = &"Button"
 DenseButton/fonts/font = ExtResource("1_body")

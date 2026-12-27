@@ -30,7 +30,6 @@ internal sealed class PvpMatch : IDisposable
     private const string Chain = "chain:";
     private readonly Random _random;
     private readonly CardResolver _resolver = new();
-    private readonly PassiveTriggerResolver _passives = new();
     private readonly Dictionary<string, CardDefinition> _definitions;
     private readonly Side[] _sides = [new(), new()];
     private readonly List<string> _log = [];
@@ -234,27 +233,46 @@ internal sealed class PvpMatch : IDisposable
         }
         var amount = BattleRules.CalculateAttackValue(a, d);
         var retaliation = !stealth && d.CanRetaliate ? BattleRules.CalculateRetaliation(a, d) : 0;
-        var hit = Hit(Other(seat), to, a, d, amount, null, stealth);
-        var back = Hit(seat, from, d, a, retaliation, null, false);
+        var hit = Hit(a, d, amount, stealth);
+        var back = Hit(d, a, retaliation, false);
         Log(seat, $"{a.Name} → {d.Name}，伤害 {hit}，反伤 {back}");
         error = "";
         return true;
     }
 
-    private int Hit(int targetSeat, int targetSlot, UnitState source, UnitState target, int rawDamage, CardInstance? card, bool stealth)
+    private int Hit(UnitState source, UnitState target, int rawDamage, bool stealth)
     {
         var damage = DamageResolution.ModifyNormalDamage(target, rawDamage);
         if (damage <= 0 || !target.Alive) return 0;
-        if (!stealth && BeforeDamage(targetSeat, targetSlot, source, target, damage, card)) return 0;
-        return DamageResolution.Apply(new(source, target, card, rawDamage), damage).FinalHpDamage;
+        var request = new DamageRequest(source, target, null, rawDamage);
+        return (stealth ? DamageResolution.Apply(request, damage) : ApplyDamage(request, damage)).FinalHpDamage;
     }
 
-    private bool BeforeDamage(int targetSeat, int slot, UnitState? source, UnitState target, int damage, CardInstance? card) =>
-        Trigger(targetSeat, new()
+    private DamageResult ApplyDamage(DamageRequest request, int damage)
+    {
+        var target = request.Target;
+        if (damage <= 0 || request.IsLifeCost || request.Tag == "TRUE")
+            return DamageResolution.Apply(request, damage);
+        var seat = Array.IndexOf(_sides[0].Units, target) >= 0 ? 0 : 1;
+        var blocked = Trigger(seat, new()
         {
-            EventKey = "BEFORE_DAMAGE", SourceUnit = source, SubjectUnit = target, AttackTarget = target,
-            AttackTargetSlot = slot, PendingDamage = Math.Max(0, damage - target.ShieldPoints), SubjectCard = card,
+            EventKey = "BEFORE_DAMAGE", SourceUnit = request.Source, SubjectUnit = target, AttackTarget = target,
+            AttackTargetSlot = Array.IndexOf(_sides[seat].Units, target), SubjectCard = request.Card,
+            PendingDamage = request.Tag == "NORMAL" ? DamageResolution.PreviewHpDamage(target, damage) : Math.Max(0, damage - target.ShieldPoints),
+            DamageTag = request.Tag, SuppressRecursiveResponses = request.SuppressRecursiveResponses,
         });
+        return DamageResolution.Apply(request, damage, blocked);
+    }
+
+    private IReadOnlyList<CardInstance> DrawCards(int seat, int count)
+    {
+        var deck = _sides[seat].Deck;
+        if (count <= 0 || deck.Hand.Count >= DeckState.HandLimit) return [];
+        deck.PrepareDrawPile(count);
+        var top = deck.PeekPreparedTop();
+        if (top == null || Trigger(Other(seat), new() { EventKey = "BEFORE_DRAW", SubjectOwnerId = Owner(seat), SubjectCard = top })) return [];
+        return deck.Draw(count);
+    }
 
     private bool Play(int seat, string id, int slot, out string error)
     {
@@ -274,10 +292,7 @@ internal sealed class PvpMatch : IDisposable
             Trigger(Other(seat), new() { EventKey = "PASSIVE_SET", SubjectCard = card, SubjectOwnerId = Owner(seat), SubjectSlotIndex = gate });
             if (_battle.Passives.Any(entry => entry.Card == card) && card.Definition.trigger_keys.Contains("ON_PLACED"))
             {
-                _battle.CurrentPassiveEvent = new() { EventKey = "ON_PLACED", SubjectCard = card };
-                Resolve(seat, card);
-                _battle.CurrentPassiveEvent = null;
-                Log(seat, $"伏牌「{card.Definition.display_name}」公开并立即结算");
+                Trigger(seat, new() { EventKey = "ON_PLACED", SubjectCard = card, SubjectOwnerId = Owner(seat) });
             }
             error = "";
             return true;
@@ -288,18 +303,17 @@ internal sealed class PvpMatch : IDisposable
             return Fail("请选择存活的合法目标。", out error);
         if (definition.handler_key == "STAR_UP" && target?.Star >= 6) return Fail("该英雄已达到最高星级。", out error);
         var source = kind == CardDefinition.TargetKind.AllyHero ? target : _sides[seat].Units.FirstOrDefault(unit => unit?.Alive == true);
+        cost = Cost(seat, card, source);
+        if (cost > Ap(seat)) return Fail($"该英雄使用此牌需要 {cost} AP。", out error);
         var oldStar = target?.Star ?? 0;
-        var blocked = definition.handler_key == "DEAL_DAMAGE" && target != null &&
-            BeforeDamage(Other(seat), slot, source, target, DamageResolution.ModifyNormalDamage(target,
-                new CardApi(Context(seat, card, source, target)).GetCardParamInt("damage", 25)), card);
-        if (!blocked && !Resolve(seat, card, source, target)) return Fail("卡牌效果未能结算。", out error);
+        if (!Resolve(seat, card, source, target)) return Fail("卡牌效果未能结算。", out error);
         SetAp(seat, Ap(seat) - cost);
         deck.FinishPlayedCard(card);
         var owner = Owner(seat);
         if (definition.handler_key != "CHAIN_SCHEME" && _battle.RuntimeInts.Remove(Chain + owner))
         {
             _battle.RuntimeInts.Remove("chain_keep:" + owner);
-            if (definition.action_cost <= 0) deck.Draw();
+            if (card.CurrentCost(Ap(seat), BattleState.DefaultActionPoints) <= 0) DrawCards(seat, 1);
         }
         if (definition.handler_key == "STAR_UP" && target != null && target.Star > oldStar && target.Definition is HeroDefinition hero)
         {
@@ -307,7 +321,7 @@ internal sealed class PvpMatch : IDisposable
             target.Attack += hero.star_attack_choices[starIndex];
             if (target.Star == 6) target.Type = "无职业";
         }
-        Log(seat, blocked ? $"「{definition.display_name}」的伤害被伏牌拦截" : $"使用「{definition.display_name}」");
+        Log(seat, $"使用「{definition.display_name}」");
         error = "";
         return true;
     }
@@ -320,24 +334,21 @@ internal sealed class PvpMatch : IDisposable
         var owner = Owner(seat);
         if (_battle.RuntimeInts.GetValueOrDefault("chain_keep:" + owner) > 0)
             _battle.RuntimeInts["chain_keep:" + owner]--;
-        else _battle.RuntimeInts.Remove(Chain + owner);
+        else
+        {
+            _battle.RuntimeInts.Remove(Chain + owner);
+            _battle.RuntimeInts.Remove("chain_keep:" + owner);
+        }
 
         foreach (var unit in _sides[seat].Units.OfType<UnitState>())
         {
-            if (unit.AttackRestore > 0)
-            {
-                unit.Attack = Math.Max(0, unit.Attack - unit.AttackRestore);
-                unit.AttackRestore = 0;
-            }
+            CardApi.EndOwnTurnBuffs(unit);
             if (unit.RuntimeFlags.Remove("stealth"))
             {
                 unit.RuntimeInts.Remove("stealth_bonus", out var bonus);
                 unit.Attack = Math.Max(0, unit.Attack - bonus);
             }
-            if (unit.GrudgeStacks <= 0) continue;
-            unit.GrudgeStacks--;
-            unit.Attack += unit.GrudgeAttackPenaltyPerStack;
-            if (unit.GrudgeStacks == 0) unit.GrudgeAttackPenaltyPerStack = 0;
+            CardApi.TickGrudge(unit);
         }
         ResolveDeaths();
         if (Winner != Ongoing) return;
@@ -384,8 +395,7 @@ internal sealed class PvpMatch : IDisposable
         Trigger(Other(seat), new() { EventKey = "ENEMY_TURN_STARTED", SubjectOwnerId = Owner(seat) });
         Trigger(seat, new() { EventKey = "ALLY_TURN_STARTED" });
         Trigger(seat, new() { EventKey = "NEXT_ALLY_TURN_STARTED" });
-        if (!Trigger(Other(seat), new() { EventKey = "BEFORE_DRAW", SubjectOwnerId = Owner(seat) }))
-            _sides[seat].Deck.Draw(HandDraw);
+        DrawCards(seat, HandDraw);
         Log(seat, $"第 {Round} 轮行动回合开始");
     }
 
@@ -400,13 +410,14 @@ internal sealed class PvpMatch : IDisposable
             {
                 if (!_battle.Passives.Contains(trap) || !PassiveTriggerResolver.CanTrigger(trap, context, _battle)) continue;
                 if (trap.Card.Definition.handler_key == "COUNTER_PASSIVE_SET" && !_battle.Passives.Any(entry => entry.Card == context.SubjectCard)) continue;
-                var persist = PassiveTriggerResolver.StaysInGate(trap.Card);
+                var persist = PassiveTriggerResolver.StaysInGate(trap.Card, context.EventKey);
                 if (!persist) _battle.RemovePassive(trap.Card);
                 var stillLatent = trap.Card.Definition.handler_key == "DELAYED_FUSE" && trap.Card.RuntimeInts.GetValueOrDefault("latent", 2) > 1;
                 var execution = Context(seat, trap.Card, context.SourceUnit, context.SubjectUnit);
                 _resolver.Resolve(execution, out _);
                 if (!stillLatent) Log(seat, $"伏牌「{trap.Card.Definition.display_name}」翻开并结算");
-                if (!_battle.Passives.Any(entry => entry.Card == trap.Card)) DiscardTrap(seat, trap.Card);
+                if (!_battle.Passives.Any(entry => entry.Card == trap.Card))
+                    PassiveTriggerResolver.FinishLeaving(_sides[seat].Deck, trap.Card);
                 blocked |= execution.Cancelled;
                 if (blocked && context.EventKey is "BEFORE_ATTACK" or "BEFORE_DRAW" or "BEFORE_DAMAGE") break;
             }
@@ -421,26 +432,19 @@ internal sealed class PvpMatch : IDisposable
                     Log(seat, "从手牌发动「揭穿」");
                 }
             }
-            foreach (var invalidated in _battle.InvalidatedPassives)
+            // 延时引信被揭穿会再次打开伤害响应，嵌套事件不能重复消费这次离门。
+            var removals = _battle.InvalidatedPassives.ToArray();
+            _battle.InvalidatedPassives.Clear();
+            foreach (var invalidated in removals)
             {
                 var row = invalidated.OwnerId == Owner(0) ? 0 : 1;
-                if (invalidated.Card.Definition.handler_key == "DELAYED_FUSE")
-                    foreach (var ally in _sides[row].Units.OfType<UnitState>().Where(unit => unit.Alive))
-                        DamageResolution.Apply(new(null, ally, invalidated.Card, 15), DamageResolution.ModifyNormalDamage(ally, 15));
-                DiscardTrap(row, invalidated.Card);
+                ExpansionPassiveEffects.OnInvalidated(Context(row, invalidated.Card, null, null));
+                PassiveTriggerResolver.FinishLeaving(_sides[row].Deck, invalidated.Card, resolved: false);
                 Log(row, $"伏牌「{invalidated.Card.Definition.display_name}」被揭穿");
             }
-            _battle.InvalidatedPassives.Clear();
             return blocked;
         }
         finally { _battle.CurrentPassiveEvent = previous; }
-    }
-
-    private void DiscardTrap(int seat, CardInstance trap)
-    {
-        if (trap.Definition.effect_params.TryGetValue("cooldown_on_leave", out var value))
-            trap.CooldownRemaining = value.AsInt32() + 1;
-        _sides[seat].Deck.DiscardPlaced(trap);
     }
 
     private bool Resolve(int seat, CardInstance card, UnitState? source = null, UnitState? target = null)
@@ -453,7 +457,8 @@ internal sealed class PvpMatch : IDisposable
 
     private CardExecutionContext Context(int seat, CardInstance card, UnitState? source, UnitState? target) =>
         new() { State = _battle, Card = card, OwnerDeck = _sides[seat].Deck, OpponentDeck = _sides[Other(seat)].Deck,
-            Source = source, Target = target, Log = info => Log(seat, info) };
+            Source = source, Target = target, Log = info => Log(seat, info),
+            DamageHandler = ApplyDamage, DrawHandler = count => DrawCards(seat, count) };
 
     private void ResolveDeaths()
     {
@@ -494,8 +499,15 @@ internal sealed class PvpMatch : IDisposable
     private void Synchronize() => _battle.SynchronizeUnits(_sides[0].Units.OfType<UnitState>(), _sides[1].Units.OfType<UnitState>());
     private int GateCount(int seat) => _battle.Passives.Count(card => card.OwnerId == Owner(seat));
     private UnitState? Unit(int seat, int slot) => ValidIndex(slot, 2) && _sides[seat].Units[slot] is { Alive: true } unit ? unit : null;
-    private int Cost(int seat, CardInstance card) => Math.Max(0, card.CurrentCost(Ap(seat), BattleState.DefaultActionPoints) -
-        (card.Definition.card_kind == CardDefinition.CardKind.Active && card.Definition.handler_key != "CHAIN_SCHEME" ? _battle.RuntimeInts.GetValueOrDefault(Chain + Owner(seat)) : 0));
+    private int Cost(int seat, CardInstance card, UnitState? source = null)
+    {
+        var cost = card.CurrentCost(Ap(seat), BattleState.DefaultActionPoints);
+        if (card.Definition.card_kind != CardDefinition.CardKind.Active) return cost;
+        // 选人前显示最低可用费用，提交时按实际使用者的星级复核。
+        if (card.Definition.handler_key == "BACKLASH_CURSE" &&
+            (source != null ? source.Star >= 4 : !_sides[seat].Units.Any(unit => unit is { Alive: true, Star: < 4 }))) cost++;
+        return Math.Max(0, cost - _battle.RuntimeInts.GetValueOrDefault(Chain + Owner(seat)));
+    }
     private int Ap(int seat) => seat == 0 ? _battle.PlayerActionPoints : _battle.EnemyActionPoints;
     private void SetAp(int seat, int ap) { if (seat == 0) _battle.PlayerActionPoints = Math.Max(0, ap); else _battle.EnemyActionPoints = Math.Max(0, ap); }
     private static PvpHeroView HeroView(UnitState unit, bool permitAttack) =>

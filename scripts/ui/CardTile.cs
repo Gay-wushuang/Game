@@ -6,16 +6,24 @@ public partial class CardTile : Button
     public event System.Action<CardInstance>? CardChosen;
     public event System.Action<CardInstance>? DetailRequested;
     public CardInstance Card { get; private set; } = null!;
-    public static string CostText(CardInstance card) =>
-        card.RuntimeCostOverride < 0 && card.Definition.cost_mode is "VARIABLE_AP" or "ALL_CURRENT" or "MAX_AP"
-            ? "X" : card.CurrentCost().ToString();
+    private static bool UsesVariableCost(CardInstance card) =>
+        card.RuntimeCostOverride < 0 && card.Definition.cost_mode is "VARIABLE_AP" or "ALL_CURRENT" or "MAX_AP";
+    public static string CostText(CardInstance card) => UsesVariableCost(card) ? "X" : card.CurrentCost().ToString();
     public bool FaceDown => _faceDown;
     private bool _faceDown;
     private bool _visualHovered, _visualSelected, _lastDisabled;
+    private int? _battleCost;
+    private string? _battleCostText;
+    private string _previewTarget = "", _previewResult = "";
+    private CardVisual? _dragVisual;
     public void Setup(CardInstance value, bool showBack = false, bool small = false)
     {
         Card = value;
         _faceDown = showBack;
+        _battleCost = null;
+        _battleCostText = null;
+        _previewTarget = _previewResult = "";
+        _dragVisual = null;
         CustomMinimumSize = NativeSize;
         SizeFlagsHorizontal = showBack ? SizeFlags.ExpandFill : SizeFlags.ShrinkCenter;
         SizeFlagsVertical = showBack ? SizeFlags.ExpandFill : SizeFlags.ShrinkCenter;
@@ -76,37 +84,74 @@ public partial class CardTile : Button
             if (child is CardVisual visual) visual.SetVisualState(_visualHovered, _visualSelected, Disabled);
     }
     public void RequestDetail() { if (!_faceDown) DetailRequested?.Invoke(Card); }
+    // 折扣只影响本次战斗的显示，不改卡牌实例或图鉴的基础费用。
+    public void SetBattleCost(int cost)
+    {
+        if (_faceDown || Card == null) return;
+        cost = System.Math.Max(0, cost);
+        var text = UsesVariableCost(Card) ? "X" : cost.ToString();
+        if (_battleCost == cost && _battleCostText == text) return;
+        _battleCost = cost;
+        _battleCostText = text;
+        if (GetChildCount() > 0 && GetChild(0) is CardVisual face) face.SetBoundCost(text);
+        if (_dragVisual is { } drag && GodotObject.IsInstanceValid(drag)) drag.SetBoundCost(text);
+        RefreshPreviewTooltip();
+    }
     public override Variant _GetDragData(Vector2 atPosition)
     {
         if (_faceDown || Disabled) return default;
-        SetDragPreview(CreateVisual());
+        _dragVisual = CreateVisual();
+        SetDragPreview(_dragVisual);
         Rotation = 0;
         ZIndex = 60;
         return GetInstanceId();
     }
     public override void _Notification(int what)
     {
-        if (what == NotificationDragEnd && GetParent() is HandFan fan) fan.ArrangeCards(true);
+        if (what != NotificationDragEnd) return;
+        _dragVisual = null;
+        if (GetParent() is HandFan fan) fan.ArrangeCards(true);
     }
     public void SetActionPreview(string target, string result)
     {
-        // Action previews are displayed by the battlefield context UI. Keeping
-        // this hook avoids coupling callers to the card visual implementation.
+        if (_faceDown || Card == null) return;
+        _previewTarget = target.Trim();
+        _previewResult = result.Trim().Replace('；', '\n');
+        RefreshPreviewTooltip();
     }
     public void ClearActionPreview()
     {
-        if (_faceDown) return;
-        TooltipText = Card.CanPlay ? "左键选择并预览卡牌" : $"冷却剩余 {Card.CooldownRemaining} 回合，暂时不能打出";
+        _previewTarget = _previewResult = "";
+        RefreshPreviewTooltip();
+    }
+    private void RefreshPreviewTooltip()
+    {
+        if (_faceDown || Card == null) return;
+        if (!Card.CanPlay)
+        {
+            TooltipText = $"冷却剩余 {Card.CooldownRemaining} 回合，暂时不能打出";
+            return;
+        }
+        var cost = _battleCostText ?? CostText(Card);
+        if (cost == "X" && _battleCost.HasValue) cost = $"X = {_battleCost.Value}";
+        if (_previewTarget.Length == 0 && _previewResult.Length == 0)
+        {
+            TooltipText = (_battleCost.HasValue ? $"{cost} AP · " : "") + "左键选择并预览卡牌";
+            return;
+        }
+        // 提示跟随当前目标，留出整张插画和战场命中区域。
+        TooltipText = $"{cost} AP" + (_previewTarget.Length == 0 ? "" : $" · {_previewTarget}") +
+            (_previewResult.Length == 0 ? "" : $"\n{_previewResult}");
     }
 
     private CardVisual CreateVisual()
     {
-        var fileName = Card.Definition.id.ToString();
-        if (fileName.StartsWith("card_", System.StringComparison.Ordinal)) fileName = fileName[5..];
+        var fileName = CardVisual.ArtKey(Card.Definition);
         var path = $"res://scenes/ui/cards/cards/{fileName}.tscn";
         if (!ResourceLoader.Exists(path, "PackedScene")) path = "res://scenes/components/card_visual.tscn";
         var visual = GD.Load<PackedScene>(path).Instantiate<CardVisual>();
         visual.Bind(Card);
+        if (_battleCostText != null) visual.SetBoundCost(_battleCostText);
         return visual;
     }
 

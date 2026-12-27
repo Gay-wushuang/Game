@@ -411,7 +411,7 @@ public partial class PvpLobby : Control
                 tile.Setup(new CardInstance(definition, instanceId: card.InstanceId) { RuntimeCostOverride = card.Cost });
                 tile.TooltipText = definition.rules_text;
                 // 即使 AP 不够，首轮仍可选择这张牌换牌。
-                tile.Modulate = card.Playable ? Colors.White : new Color(.70f, .72f, .78f);
+                if (!card.Playable) tile.GetChild<CardVisual>(0).SetArtworkTint(new Color(.70f, .72f, .78f));
                 tile.CardChosen += _ => SelectDuelCard(_selectedCard == card.InstanceId ? "" : card.InstanceId);
                 tile.DetailRequested += _ => SelectDuelCard(card.InstanceId);
             }
@@ -479,7 +479,7 @@ public partial class PvpLobby : Control
     private void ShowDuelTraps(Container field, PvpView view, bool opponent)
     {
         var popup = new PopupPanel { Name = "DuelTrapPreview", Unresizable = true };
-        popup.AddThemeStyleboxOverride("panel", AcademyArt.Box("panel_inner"));
+        popup.AddThemeStyleboxOverride("panel", AcademyStyle.Panel(inner: true));
         field.AddChild(popup);
         popup.PopupHide += popup.QueueFree;
         var row = new HBoxContainer();
@@ -582,7 +582,7 @@ public partial class PvpLobby : Control
     private void ConfirmConcede()
     {
         var modal = new ConfirmationDialog { Title = "确认认输", DialogText = "认输会将本局胜利记给对手。", OkButtonText = "认输" };
-        PeripheralLayout.StyleDialog(modal);
+        PeripheralLayout.StyleDialog(modal, destructive: true);
         AddChild(modal);
         modal.Confirmed += () => { modal.QueueFree(); Submit(PvpActionKind.Concede); };
         modal.Canceled += modal.QueueFree;
@@ -656,7 +656,7 @@ public partial class PvpLobby : Control
         if (_curtain && _view is { ActiveSeat: >= 0, Winner: PvpMatch.Ongoing })
         {
             var modal = new ConfirmationDialog { Title = "退出同屏对战", DialogText = "结束本局并返回房间列表。", OkButtonText = "退出" };
-            PeripheralLayout.StyleDialog(modal);
+            PeripheralLayout.StyleDialog(modal, destructive: true);
             AddChild(modal);
             modal.Confirmed += () => { modal.QueueFree(); EndSession(); _status = ""; Render(); };
             modal.Canceled += modal.QueueFree;

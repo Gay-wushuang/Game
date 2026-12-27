@@ -66,7 +66,7 @@ public partial class MapUi : Control
         _prepare.CustomMinimumSize = new Vector2(260, 62);
         _prepare.SizeFlagsHorizontal = SizeFlags.ShrinkEnd;
         _prepare.FocusMode = FocusModeEnum.All;
-        PeripheralLayout.StyleButton(_prepare);
+        AcademyStyle.Button(_prepare, primary: true);
         _prepare.Show();
         _prepare.Pressed += Prepare;
         Preview(StoryRun.PreviewStage ?? StoryRun.Stages[0]);

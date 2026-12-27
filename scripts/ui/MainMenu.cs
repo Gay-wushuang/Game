@@ -40,10 +40,10 @@ public partial class MainMenu : Control
 
     private void Menu(string name, string title, string icon, float top, string target)
     {
-        var button = PeripheralLayout.Button(name, title, () => SceneRouter.Instance.GoTo(target));
-        button.Icon = AcademyArt.Icon(icon);
-        button.AddThemeConstantOverride("icon_max_width", 48);
-        button.AddThemeConstantOverride("h_separation", 26);
+        var button = PeripheralLayout.Button(name, title, () => SceneRouter.Instance.GoTo(target),
+            primary: target == SceneRouter.Scenes.ModeSelect);
+        AcademyStyle.Icon(button, icon, AcademyStyle.MenuIcon);
+        button.ThemeTypeVariation = "DisplayButton";
         button.AddThemeFontSizeOverride("font_size", 30);
         Place(button, .042f, top, .228f, top + .074f);
     }
@@ -91,9 +91,7 @@ public partial class MainMenu : Control
         row.AddChild(Caption($"学院补给 {PlayerProgress.Read().Supplies}", 21, new Color(1, .85f, .55f)));
 
         var settings = PeripheralLayout.Button("SettingsButton", "设置", () => SceneRouter.Instance.GoTo(SceneRouter.Scenes.Settings));
-        settings.Icon = AcademyArt.Icon("settings");
-        settings.AddThemeConstantOverride("icon_max_width", 36);
-        settings.AddThemeConstantOverride("h_separation", 12);
+        AcademyStyle.Icon(settings, "settings", 36);
         Place(settings, .865f, .895f, .96f, .955f);
     }
 
@@ -103,7 +101,7 @@ public partial class MainMenu : Control
         {
             Name = name, TextureFilter = TextureFilterEnum.Nearest, MouseFilter = MouseFilterEnum.Ignore,
         };
-        frame.AddThemeStyleboxOverride("panel", AcademyArt.Box(texture));
+        frame.AddThemeStyleboxOverride("panel", AcademyStyle.Panel(texture == "panel_inner"));
         return frame;
     }
 
