@@ -15,6 +15,7 @@ public partial class SystemNotice : Control
         _panel = GetNode<Control>("%Panel");
         _panel.AddThemeStyleboxOverride("panel", AcademyStyle.Panel());
         _message.AddThemeColorOverride("font_color", AcademyStyle.Paper);
+        GetNode<TextureRect>("%Icon").Texture = AcademyArt.Icon("spark");
         _layer = GetNode<CanvasLayer>("CanvasLayer");
         _layer.Visible = false;
         GetNode<Button>("%Backdrop").Pressed += Hide;
