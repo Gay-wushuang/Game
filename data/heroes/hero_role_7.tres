@@ -1,0 +1,40 @@
+[gd_resource type="Resource" script_class="HeroDefinition" load_steps=3 format=3]
+[ext_resource type="Script" path="res://scripts/data/HeroDefinition.cs" id="1"]
+[ext_resource type="Texture2D" path="res://assets/art/heroes/hero_role_7/hero_role_7_portrait_keyed.png" id="2"]
+[resource]
+script = ExtResource("1")
+id = &"hero_role_7"
+display_name = "蜃景"
+description = "以蜃影干扰锦囊费用，封印对方关键手牌。"
+tags = PackedStringArray("斥候", "封印", "加费")
+artwork = ExtResource("2")
+custom_fields = {"leader_duration": 5}
+battle_portrait = ExtResource("2")
+portrait_center_x = 0.41
+portrait_eye_y = 0.169
+portrait_zoom = 1.0
+idle_artwork = ExtResource("2")
+attack_artwork = ExtResource("2")
+skill_artwork = ExtResource("2")
+hit_artwork = ExtResource("2")
+defeated_artwork = ExtResource("2")
+character_number = 7
+hero_type = 2
+initial_star = 0
+max_hp = 100
+attack = 10
+innate_ability = &"mirage_toll"
+skill_ids = PackedStringArray("mirage_seal")
+skill_names = PackedStringArray("蜃之封印")
+skill_costs = PackedInt32Array(1)
+skill_enemy_targets = PackedInt32Array(0)
+skill_cooldown = 5
+skill_cooldowns = PackedInt32Array(5)
+passive_text = "普攻造成生命伤害时，令对方下一张主动锦囊费用+1。蜃影加费不叠加。"
+skill_1_text = "随机放逐敌方1张非临时手牌。若空手则在下次正常抽牌后放逐新牌。至少保留1张手牌。"
+skill_2_text = ""
+skill_1_at_five = "随机放逐敌方至多2张非临时手牌。若空手则在下次正常抽牌后放逐新牌。至少保留1张手牌。"
+leader_bonus_text = "登场时令对方下一张主动锦囊费用+1，不与自身蜃影叠加。"
+star_attack_choices = PackedInt32Array(5, 0, 0, 8, 0, 20)
+star_hp_choices = PackedInt32Array(25, 0, 0, 35, 0, 40)
+star_progression_text = "2星封印冷却缩短1回合；5星封印上限2张；6星无职业。"

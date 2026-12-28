@@ -21,6 +21,7 @@ public static class BattleRules
 
     public static int CalculateRetaliation(UnitState attacker, UnitState defender)
     {
+        if (defender.RuntimeInts.GetValueOrDefault("dormant") > 0 || attacker.RuntimeFlags.Contains("feather_guard")) return 0;
         float v = defender.Attack * defender.RetaliationRatio;
         string relation = GetRelation(attacker.Type, defender.Type);
         
@@ -32,8 +33,24 @@ public static class BattleRules
             if (attacker.Star >= 3) v *= 0.75f;
         }
         
-        return Mathf.RoundToInt(v);
+        return Mathf.RoundToInt(v) + defender.RuntimeInts.GetValueOrDefault("jade_stacks")
+            + defender.RuntimeInts.GetValueOrDefault("leader_counter");
     }
+
+    // 只看开局四人编队。牺牲、复活、转职、临时变更职业都不应改变阵容加成。
+    public static int FormationDamage(IEnumerable<HeroDefinition> roster)
+    {
+        int size = 0, guards = 0, priests = 0;
+        foreach (var hero in roster)
+        {
+            size++;
+            if (hero.hero_type == HeroDefinition.HeroType.Vanguard) guards++;
+            if (hero.hero_type == HeroDefinition.HeroType.Lawknoer) priests++;
+        }
+        return size == TrainingContent.TeamSize ? 6 * (1 - guards) + 2 * (priests - 1) : 0;
+    }
+
+    public static string FormationText(int bonus) => bonus == 0 ? "普攻不变" : $"普攻 {bonus:+0;-0}";
 
     public static int CalculateAttackValue(UnitState attacker, UnitState defender)
     {
@@ -42,10 +59,11 @@ public static class BattleRules
         if (attacker.Id == "hero_role_2")
         {
             v += 5;
-            if (attacker.SkillTurns > 0) v += 10;
+            if (attacker.SkillTurns > 0) v += 8;
             if (attacker.Star >= 2 && defender.Hp * 2 < defender.MaxHp) v += 5;
         }
         
-        return v;
+        v = System.Math.Max(0, v + attacker.RuntimeInts.GetValueOrDefault("formation_damage") - attacker.RuntimeInts.GetValueOrDefault("venom"));
+        return attacker.RuntimeInts.GetValueOrDefault("weakened") > 0 ? (v + 1) / 2 : v;
     }
 }

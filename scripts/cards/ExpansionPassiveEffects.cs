@@ -36,7 +36,7 @@ public static class ExpansionPassiveEffects
                 if (left == 0)
                 {
                     c.State.RemovePassive(c.Card);
-                    foreach (var unit in Heroes(Opposing(c))) Damage(c, unit, 15, "DELAYED");
+                    foreach (var unit in Heroes(Opposing(c))) DealNormalDamage(c, unit, 15);
                 }
                 break;
             case "MIRROR_ILLUSION":
@@ -80,10 +80,13 @@ public static class ExpansionPassiveEffects
                 // The lost HP would be capped by remaining life, even on an overkill hit.
                 c.Cancelled = true;
                 var victim = evt.SubjectCard != null || evt.SourceUnit == null ? RandomEnemy(c) : evt.SourceUnit;
-                if (victim is { Alive: true, CountsForOutcome: true }) Damage(c, victim, target.Hp, "COUNTER", suppress: true);
+                if (victim is { Alive: true, CountsForOutcome: true }) DealNormalDamage(c, victim, target.Hp, suppress: true);
                 break;
             case "SUBSTITUTION":
-                if (c.State.RuntimeFlags.Add($"substitution_used:{c.OwnerDeck.OwnerId}")) c.Cancelled = true;
+                if (PassiveTriggerResolver.SubstitutionTarget(c.State, c.OwnerDeck.OwnerId, evt) is not { } protectedHero) break;
+                c.State.RuntimeFlags.Add($"substitution_used:{c.OwnerDeck.OwnerId}");
+                c.Cancelled = true;
+                protectedHero.ShieldPoints += CardApi.Round(protectedHero.MaxHp * CardApi.ParamFloat(c.Card.Definition, "shield_ratio", .25f));
                 break;
             case "FINAL_DEFENSE":
                 var living = Heroes(Friendly(c));
@@ -94,6 +97,7 @@ public static class ExpansionPassiveEffects
                 last.Attack += gain;
                 last.RuntimeInts["final_defense_bonus"] = last.RuntimeInts.GetValueOrDefault("final_defense_bonus") + gain;
                 last.RuntimeInts["final_defense_turns"] = 2;
+                last.RuntimeFlags.Add("final_defense_pending");
                 last.RuntimeFlags.Add("retaliation_immune");
                 break;
             default:
@@ -127,12 +131,12 @@ public static class ExpansionPassiveEffects
                 foreach (var unit in Heroes(Friendly(c))) unit.Hp = Math.Min(unit.MaxHp, unit.Hp + 15);
                 break;
             case "OVERLOAD_TURRET":
-                if (RandomEnemy(c) is { } victim) Damage(c, victim, 25, "NORMAL", suppress: copy);
+                if (RandomEnemy(c) is { } victim) DealNormalDamage(c, victim, 25, suppress: copy);
                 if (!copy) AddNextBonus(c, -2);
                 break;
             case "CORROSIVE_FOG":
                 var amount = subject.RuntimeInts.GetValueOrDefault("corrosion_count", 1) switch { 1 => 3, 2 => 5, _ => 7 };
-                foreach (var unit in Heroes(Opposing(c))) Damage(c, unit, amount, "CORROSION", suppress: copy);
+                foreach (var unit in Heroes(Opposing(c))) DealNormalDamage(c, unit, amount, suppress: copy);
                 break;
             case "REWIND_TIME":
                 var recovered = c.OwnerDeck.DiscardPile.LastOrDefault(card => card != c.Card);
@@ -181,7 +185,7 @@ public static class ExpansionPassiveEffects
             }
             else if (card.Definition.handler_key == "DELAYED_FUSE")
             {
-                foreach (var unit in Heroes(Friendly(context))) Damage(context, unit, 15, "DELAYED");
+                foreach (var unit in Heroes(Friendly(context))) DealNormalDamage(context, unit, 15);
             }
             ExpireMirrors(context, card);
         }
@@ -214,11 +218,12 @@ public static class ExpansionPassiveEffects
         else c.State.EnemyNextTurnBonus += amount;
     }
 
-    private static void Damage(CardExecutionContext c, UnitState target, int amount, string tag, bool suppress = false)
+    private static void DealNormalDamage(CardExecutionContext c, UnitState target, int amount, bool suppress = false)
     {
         if (!target.Alive) return;
-        var request = new DamageRequest(null, target, c.Card, amount, tag, SuppressRecursiveResponses: suppress || tag == "CORROSION");
-        var modified = DamageResolution.ModifyNormalDamage(target, amount);
+        // 潜伏、侵蚀和反制描述伤害来源。它们都按普通伤害结算，仅复制与反制跳过新的响应窗口。
+        var request = new DamageRequest(null, target, c.Card, amount, SuppressRecursiveResponses: suppress);
+        var modified = DamageResolution.ModifyNormalDamage(target, amount, c.State.Turn);
         var result = suppress ? DamageResolution.Apply(request, modified) : c.ApplyDamage(request, modified);
         c.Log($"{c.Card.Definition.display_name} 对 {target.Name} 造成 {result.FinalHpDamage} 点伤害");
     }

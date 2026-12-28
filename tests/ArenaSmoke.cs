@@ -20,11 +20,13 @@ public partial class ArenaSmoke : Node
         try
         {
             System.Environment.SetEnvironmentVariable(ProfileVariable, profile.FullName);
+            Verify(ReliefProgress.Complete("北门覆灭"), "竞技场测试需要已走完第一章的档案");
             Engine.TimeScale = 8;
             await PlayArena();
             // 最后一场可能刚切换到战斗高潮曲。退出前让音频线程处理已卸载场景的停播请求。
             AudioManager.Instance.QueueFree();
             await Frame();
+            OS.DelayMsec(100); // 让真实的音频线程处理停播，固定帧率下场景时钟可能快于音频线程。
             await ToSignal(tree.CreateTimer(0.35, ignoreTimeScale: true), SceneTreeTimer.SignalName.Timeout);
             GC.Collect();
             GC.WaitForPendingFinalizers();

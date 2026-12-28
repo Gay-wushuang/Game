@@ -1,0 +1,34 @@
+[gd_resource type="Resource" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/data/ReliefChapter.cs" id="1"]
+[ext_resource type="Resource" path="res://data/story/relief_courier.tres" id="2"]
+
+[resource]
+script = ExtResource("1")
+Courier = ExtResource("2")
+GuardHp = 31
+GuardAttack = 13
+StatueHp = 68
+StatueAttack = 10
+CourierStart = 12
+IronStart = 60
+PriestStart = 16
+ActionPoints = 5
+DrawCount = 4
+HandoffCost = 1
+Deck = PackedStringArray("TA-005", "TA-006", "TP-009", "TA-003", "TA-002", "TA-013", "TP-001", "TP-004", "TA-005", "TA-027")
+Monsters = PackedStringArray("res://data/monsters/archive_warder.tres", "res://data/monsters/archive_regent.tres")
+Scribe = "res://data/monsters/archive_scribe.tres"
+LibraryDeck = PackedStringArray("TA-002", "TA-010", "TP-010", "TA-023", "TA-005", "TA-003", "TP-004", "TA-013", "TA-006", "TP-009", "TA-008", "TA-009")
+BellDeck = PackedStringArray("TA-017", "TA-005", "TP-025", "TA-009", "TA-006", "TA-013", "TP-010", "TA-010", "TA-002", "TP-004", "TA-003", "TA-005", "TA-008", "TP-009", "TP-001")
+EnemyDeck = PackedStringArray("TA-006", "TP-001")
+LibraryScribeHp = 82
+LibraryGuardHp = 96
+BellHp = 146
+PursuerHp = 44
+RestHp = 8
+ShortcutHp = 10
+SilentShield = 20
+LockedGateShield = 12
+ScoutAdvantage = 12
+RoundLimits = PackedInt32Array(8, 7, 9)

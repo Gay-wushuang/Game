@@ -7,12 +7,30 @@ public partial class BattleDecoration : Control
         Ally = AcademyStyle.Mint, Foe = AcademyStyle.Coral;
     public static float Rise(float rowHeight) => rowHeight * .103f;
     public const float Gutter = 16f;
+    internal static readonly Color EnemySceneryTint = new("9ca9c9");
+
+    internal static Rect2 EnemyScenerySample(Vector2 strip, Texture2D scenery) =>
+        new(.11f,.11f,.87f,Mathf.Min(.68f,strip.Y/strip.X * scenery.GetSize().Aspect() * .87f));
     private Control _field = null!;
     private Control _hud = null!;
     private TextureRect _landscape = null!;
     private HandFan _hand = null!;
     private Tween? _intro;
     private float _cut, _shade;
+    private Texture2D? _enemyLandscape;
+    private bool _arrival;
+
+    internal void SetEnemyLandscape(Texture2D landscape)
+    {
+        _enemyLandscape = landscape;
+        QueueRedraw();
+    }
+
+    internal void SetArrival(bool active)
+    {
+        _arrival = active;
+        QueueRedraw();
+    }
 
     public void Setup(Control battlefield, Control hud, TextureRect landscape, HandFan hand)
     {
@@ -59,6 +77,16 @@ public partial class BattleDecoration : Control
         var h = Size.Y;
         float center = _field.GlobalPosition.Y - GlobalPosition.Y + _field.Size.Y / 2;
         float rise = Rise(_field.Size.Y / 2);
+        if (_enemyLandscape != null)
+        {
+            // 同一地点的另一侧用独立取景。上面的背景跟着敌阵的斜线裁切。
+            var points = new Vector2[] { Vector2.Zero, new(w,0), new(w,center-rise), new(0,center+rise) };
+            var strip = new Vector2(w,center+rise);
+            var sample = EnemyScenerySample(strip,_enemyLandscape);
+            var uvs = System.Array.ConvertAll(points, point =>
+                sample.Position + point/strip*sample.Size);
+            DrawColoredPolygon(points,EnemySceneryTint,uvs,_enemyLandscape);
+        }
         var clear = new Color(Ink, 0);
         Color Tint(string color, float alpha) => new(new Color(color), alpha * _shade);
         void Fade(float y0, float y1, Color a, Color b) =>
@@ -73,6 +101,7 @@ public partial class BattleDecoration : Control
             DrawPolygon([new(x,0),new(tip,0),new(tip,h),new(x,h)], [shade,clear,clear,shade]);
         }
 
+        if (_arrival) return;
         var from = new Vector2(-2,center+rise);
         var to = from.Lerp(new(w+2,center-rise),_cut);
         DrawLine(from,to,Ink,Gutter+7,true);
@@ -112,12 +141,14 @@ public partial class BattleDecoration : Control
 
     public static void ButtonStyle(Button button, string icon, bool primary = false)
     {
+        if (icon.Length == 0 && button.ToggleMode) icon = "battle_info";
         var accent = icon switch
         {
-            "draw" => Ally, "deck" => AcademyStyle.Gold, "discard" => AcademyStyle.Muted,
+            "draw" => Ally, "deck" or "log" => AcademyStyle.Gold, "discard" => AcademyStyle.Muted,
             _ => primary ? Ally : Paper
         };
-        AcademyStyle.Button(button, compact: true, hud: true, accent: accent, light: icon == "settings");
-        if (icon.Length > 0) AcademyStyle.Icon(button, icon, AcademyStyle.HudIcon);
+        AcademyStyle.Button(button, compact: true, hud: true, accent: accent);
+        if (icon.Length > 0)
+            AcademyStyle.Icon(button, icon, icon is "attack" or "close" ? 20 : AcademyStyle.HudIcon);
     }
 }

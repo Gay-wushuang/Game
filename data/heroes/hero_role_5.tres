@@ -1,0 +1,40 @@
+[gd_resource type="Resource" script_class="HeroDefinition" load_steps=3 format=3]
+[ext_resource type="Script" path="res://scripts/data/HeroDefinition.cs" id="1"]
+[ext_resource type="Texture2D" path="res://assets/art/heroes/hero_role_5/hero_role_5_portrait_keyed.png" id="2"]
+[resource]
+script = ExtResource("1")
+id = &"hero_role_5"
+display_name = "磐姬"
+description = "以磐石蓄能、分摊普攻并反震的先锋。"
+tags = PackedStringArray("先锋", "分摊", "反震")
+artwork = ExtResource("2")
+custom_fields = {"leader_duration": 5}
+battle_portrait = ExtResource("2")
+portrait_center_x = 0.434
+portrait_eye_y = 0.143
+portrait_zoom = 1.0
+idle_artwork = ExtResource("2")
+attack_artwork = ExtResource("2")
+skill_artwork = ExtResource("2")
+hit_artwork = ExtResource("2")
+defeated_artwork = ExtResource("2")
+character_number = 5
+hero_type = 0
+initial_star = 0
+max_hp = 150
+attack = 9
+innate_ability = &"stone_charge"
+skill_ids = PackedStringArray("jade_ward")
+skill_names = PackedStringArray("玉石结界")
+skill_costs = PackedInt32Array(0)
+skill_enemy_targets = PackedInt32Array(0)
+skill_cooldown = 4
+skill_cooldowns = PackedInt32Array(4)
+passive_text = "遭普攻受伤叠1层磐石，最多3层。每层减2点普通伤害，反伤+1。己方回合开始消退1层。"
+skill_1_text = "2回合内替队友分摊35%的普攻伤害，自身获得1层磐石，全队加5盾。"
+skill_2_text = ""
+skill_1_at_five = "3回合内替队友分摊35%的普攻伤害，自身获得1层磐石，全队加5盾。"
+leader_bonus_text = "前5轮，我方英雄登场时获得14点护盾。"
+star_attack_choices = PackedInt32Array(5, 0, 0, 8, 0, 20)
+star_hp_choices = PackedInt32Array(30, 0, 0, 50, 0, 50)
+star_progression_text = "2星磐石上限4层；5星结界持续3回合；6星无职业。"

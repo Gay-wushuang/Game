@@ -9,13 +9,14 @@ public partial class LabUi : Control
     private HeroDefinition[] _heroes = [];
     private HeroDefinition _hero = null!;
     private Label _balance = null!, _message = null!, _loadout = null!;
-    private HBoxContainer _heroPicker = null!, _branches = null!;
+    private GridContainer _heroPicker = null!;
+    private HBoxContainer _branches = null!;
     private ConfirmationDialog _confirmation = null!;
     private (HeroDefinition Hero, ResearchBranch Branch)? _pending;
 
     public override void _Ready()
     {
-        _heroes = GD.Load<TrainingContent>("res://data/training_content.tres").heroes.OrderBy(hero => hero.character_number).ToArray();
+        _heroes = TrainingContent.Catalog().heroes.OrderBy(hero => hero.character_number).ToArray();
         var layout = PeripheralLayout.Build(this, "研发基地", "每名英雄只能配置一条路线。已解锁的路线可随时免费切换。", "lab", "lab");
         if (_heroes.Length == 0)
         {
@@ -27,8 +28,9 @@ public partial class LabUi : Control
         _balance = PeripheralLayout.Label("", 26, Gold);
         _balance.Name = "SupplyBalance";
         layout.AddChild(_balance);
-        _heroPicker = new HBoxContainer();
-        _heroPicker.AddThemeConstantOverride("separation", 12);
+        _heroPicker = new GridContainer { Columns = 4 };
+        _heroPicker.AddThemeConstantOverride("h_separation", 12);
+        _heroPicker.AddThemeConstantOverride("v_separation", 10);
         layout.AddChild(_heroPicker);
         foreach (var hero in _heroes)
         {
@@ -39,7 +41,8 @@ public partial class LabUi : Control
             });
             button.ToggleMode = true;
             button.Icon = hero.idle_artwork ?? hero.artwork;
-            button.AddThemeConstantOverride("icon_max_width", 56);
+            button.ExpandIcon = true;
+            button.AddThemeConstantOverride("icon_max_width", 48);
             button.AddThemeConstantOverride("h_separation", 12);
             button.SizeFlagsHorizontal = SizeFlags.ExpandFill;
             _heroPicker.AddChild(button);

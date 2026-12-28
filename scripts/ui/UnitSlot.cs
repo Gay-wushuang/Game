@@ -13,7 +13,7 @@ public partial class UnitSlot : Control
     public string Side { get; set; } = "ally";
     public int SlotIndex { get; set; }
     public UnitState? Unit { get; private set; }
-    public string DisplayText => _preview.Length == 0 ? "" : $"预计 {_preview}";
+    public string DisplayText => _preview;
     private string _preview = "";
     private TextureRect _portrait = null!;
     private Control _portraitAnchor = null!;
@@ -27,7 +27,12 @@ public partial class UnitSlot : Control
     private bool Previewing => _placement && _hovered && !Occupied;
     private Texture2D? _classIcon;
     private bool _interactionEnabled = true;
-    private bool _showInfo, _allowSkill = true;
+    private bool _showInfo, _allowSkill = true, _heroActionsRestricted;
+    private bool _compactCaption, _choosingCardTarget, _legalCardTarget;
+    private bool _storyTarget, _storySelected;
+    public readonly record struct SkillPrompt(string Label, string Detail, bool Disabled, bool Pinned);
+    private SkillPrompt _skillPrompt;
+    private int _battleRound = 1;
     private bool _selected, _hovered, _placement, _dragTarget, _open;
     private Tween? _fold;
     private float _weight;
@@ -50,7 +55,10 @@ public partial class UnitSlot : Control
         CreateStatusStrip();
         _interactionArea = GetNode<Button>("%InteractionArea");
         _skill = GetNode<Button>("%ContextSkillButton");
-        BattleDecoration.ButtonStyle(_skill, "attack", true);
+        AcademyStyle.Button(_skill, compact: true, primary: true, hud: true);
+        AcademyStyle.Icon(_skill, "attack", 20);
+        foreach (var state in new[] { "normal", "focus", "hover" })
+            _skill.AddThemeColorOverride($"icon_{state}_color", AcademyStyle.Ink);
         foreach (var state in new[] { "normal", "hover", "pressed", "disabled", "focus" })
             _interactionArea.AddThemeStyleboxOverride(state, new StyleBoxEmpty());
         _interactionArea.Pressed += Activate;
@@ -85,16 +93,41 @@ public partial class UnitSlot : Control
         });
         Refresh();
     }
-    public void SetActionPreview(string value) { _preview = value; UpdatePresentation(); }
+    public void SetActionPreview(string value) { _preview = value.Length == 0 ? "" : $"预计 {value}"; UpdatePresentation(); }
+    public void SetSkillTargetHint(string name) { _preview = $"点选 · {name}"; UpdatePresentation(); }
     public void ClearActionPreview() { _preview = ""; UpdatePresentation(); }
     public void SetSelected(bool value) { _selected = value; UpdatePresentation(); }
 
-    public void SetBattleInfo(bool show, bool allowSkill)
+    public void SetBattleInfo(bool show, bool allowSkill, bool heroActionsRestricted = false, int round = 1,
+        SkillPrompt skillPrompt = default, bool compactCaption = false)
     {
-        if (_showInfo == show && _allowSkill == allowSkill) return;
+        if (_showInfo == show && _allowSkill == allowSkill && _heroActionsRestricted == heroActionsRestricted
+            && _battleRound == round && _skillPrompt == skillPrompt && _compactCaption == compactCaption) return;
+        _skillPrompt = skillPrompt;
+        _battleRound = round;
         _showInfo = show;
+        _compactCaption = compactCaption;
         _allowSkill = allowSkill;
+        _heroActionsRestricted = heroActionsRestricted;
         UpdatePresentation();
+    }
+
+    internal void SetCardTargetHints(CardInstance? card)
+    {
+        bool choosing = card != null;
+        bool legal = card != null && CanAcceptCard(card);
+        if (_choosingCardTarget == choosing && _legalCardTarget == legal) return;
+        _choosingCardTarget = choosing;
+        _legalCardTarget = legal;
+        UpdatePresentation();
+    }
+
+    internal void SetStoryTarget(bool available, bool selected)
+    {
+        if (_storyTarget == available && _storySelected == selected) return;
+        _storyTarget = available;
+        _storySelected = selected;
+        RedrawPanel();
     }
     public void SetPlacementHint(HeroCardInstance? hero, int hpBonus = 0)
     {
@@ -122,20 +155,32 @@ public partial class UnitSlot : Control
         var enabled = _interactionEnabled && (Occupied || _placement);
         _interactionArea.Disabled = !enabled;
         _interactionArea.MouseFilter = enabled ? MouseFilterEnum.Pass : MouseFilterEnum.Ignore;
-        _interactionArea.MouseDefaultCursorShape = _placement && Occupied ? CursorShape.Forbidden : CursorShape.PointingHand;
+        _interactionArea.MouseDefaultCursorShape = _placement && Occupied || _choosingCardTarget && !_legalCardTarget
+            ? CursorShape.Forbidden : CursorShape.PointingHand;
         MouseFilter = enabled ? MouseFilterEnum.Stop : MouseFilterEnum.Ignore;
         _interactionArea.TooltipText = _placement
             ? (Occupied ? $"{Unit!.Name} 已在此驻守" : $"部署至 {SlotIndex + 1} 号位")
             : _showInfo && Unit is { } u ? $"{u.Name} · {u.Type}" + (Enemy ? "" : $"\nEXP {u.Exp}/{u.ExpToStar}") : "";
+        if (_legalCardTarget) _interactionArea.TooltipText += "\n点选后预览，再点一次确认";
+        if (!_placement && _showInfo && Unit is { } shown && BattleReadout.ArmorStatus(shown, _battleRound) is { Length: > 0 } armor)
+            _interactionArea.TooltipText += $"\n{armor}";
         // 部署编号和落点预览与战况共用绘制层，不能跟随数值开关一起消失。
         _caption.Visible = _placement || (_showInfo && Occupied);
         RefreshStatusStrip();
-        _skill.Visible = _selected && _allowSkill && enabled && !Enemy && Occupied && !_placement;
+        bool hasSkill = _allowSkill && enabled && !Enemy && Occupied && !_placement
+            && Unit?.Definition is HeroDefinition { skill_ids.Length: > 0 };
+        _skill.Visible = hasSkill && (_selected || _skillPrompt.Pinned);
         if (_skill.Visible)
         {
-            _skill.Disabled = Unit!.CeasefireTurns > 0 || Unit.Cooldown > 0;
-            _skill.TooltipText = Unit.CeasefireTurns > 0 ? "沉默期间无法使用技能，仍可普通攻击"
-                : Unit.Cooldown > 0 ? $"技能冷却剩余 {Unit.Cooldown} 回合" : "使用英雄技能";
+            _skill.Disabled = _skillPrompt.Disabled || _heroActionsRestricted || Unit!.CeasefireTurns > 0 || Unit.Cooldown > 0;
+            _skill.MouseDefaultCursorShape = _skill.Disabled ? CursorShape.Forbidden : CursorShape.PointingHand;
+            _skill.TooltipText = _skillPrompt.Detail ?? "使用英雄技能";
+            var label = _skillPrompt.Label ?? "技能";
+            if (_skill.Text != label)
+            {
+                _skill.Text = label;
+                _skill.ResetSize();
+            }
         }
         if (!Occupied)
             _portrait.Texture = Previewing ? ResolvePortrait(PlacementHero!.State)
@@ -208,22 +253,30 @@ public partial class UnitSlot : Control
     {
         var values = new List<string>(4);
         var stats = unit.RuntimeInts;
+        if (_heroActionsRestricted) values.Add("囚笼");
+        var reduction = DamageResolution.GuardArmor(unit, _battleRound).Reduction;
+        if (reduction > 0) values.Add($"减伤{reduction}%");
         if (unit.ShieldPoints > 0) values.Add($"盾{unit.ShieldPoints}");
         else if (unit.ShieldTurns > 0) values.Add("盾");
         if (unit.CeasefireTurns > 0) values.Add("沉默");
         if (unit.RuntimeFlags.Contains("rest_no_attack")) values.Add("禁攻");
         if (stats.TryGetValue("flame_marks", out int marks) && marks > 0) values.Add($"烈焰{marks}");
+        foreach (var (key, label, suffix, _) in BattleReadout.PublicSkillStates)
+            if (stats.TryGetValue(key, out var count) && count > 0)
+                values.Add(suffix.Length > 0 ? $"{label}{count}" : label);
+        foreach (var (key, label, _, _) in BattleReadout.PublicSkillFlags)
+            if (unit.RuntimeFlags.Contains(key)) values.Add(label);
         if (unit.GrudgeStacks > 0) values.Add($"怨恨{unit.GrudgeStacks}");
-        if (stats.ContainsKey("cicada_rounds")) values.Add("替身");
+        if (stats.ContainsKey("cicada_rounds")) values.Add("金蝉");
         if (unit.RuntimeFlags.Contains("stealth")) values.Add("潜行");
         if (unit.DamageTakenMultiplier > 1) values.Add("易伤");
         if (stats.TryGetValue("charge_stacks", out int stacks) && stacks > 0) values.Add($"蓄力{stacks}");
-        if (unit.ExtraAttacksRemaining > 0) values.Add($"追击{unit.ExtraAttacksRemaining}");
+        if (!_heroActionsRestricted && unit.ExtraAttacksRemaining > 0) values.Add($"追击{unit.ExtraAttacksRemaining}");
         if (stats.ContainsKey("breaker_bonus")) values.Add("破局");
         if (unit.LinkTurns > 0) values.Add("绑定");
         if (unit.TauntTurns > 0) values.Add("嘲讽");
         if (unit.DebuffTurns > 0) values.Add("虚弱");
-        if (!Enemy && unit.Cooldown > 0) values.Add($"CD{unit.Cooldown}");
+        if (!Enemy && unit.Cooldown > 0 && !_skill.Visible) values.Add($"冷却{unit.Cooldown}");
         var visibleCount = Math.Min(2, values.Count);
         var result = string.Join(" · ", values.GetRange(0, visibleCount));
         return values.Count > visibleCount ? $"{result} +{values.Count - visibleCount}" : result;

@@ -5,7 +5,6 @@ public partial class HandFan : Control
 {
     public static readonly Vector2 NormalCardSize = CardVisual.NativeSize;
     public const float HoverScale = 1.05f;
-    private const float BattleHoverScale = 1.14f;
     private bool _battleHand, _deploying;
     internal bool BattleHand => _battleHand;
     private float _deployment;
@@ -26,7 +25,7 @@ public partial class HandFan : Control
         ChildExitingTree += child => { if (child.GetIndex() == _hovered) _hovered = -1; };
     }
 
-    public void SetSelected(int index) { _selected = index; ArrangeCards(true); }
+    public void SetSelected(int index) { _selected = index; ArrangeCards(!_battleHand); }
 
     // Only the battle screen calls this. The deck preview and duel use the flat hand.
     public void SetDeploying(bool value)
@@ -63,13 +62,13 @@ public partial class HandFan : Control
         card.SetMeta("hand_fan_registered", true);
         card.MouseEntered += () =>
         {
-            if (_deploying) return;
+            if (_deploying || _battleHand) return;
             _hovered = card.GetIndex();
             ArrangeCards(true);
         };
         card.MouseExited += () =>
         {
-            if (_hovered != card.GetIndex()) return;
+            if (_battleHand || _hovered != card.GetIndex()) return;
             _hovered = -1;
             ArrangeCards(true);
         };
@@ -96,7 +95,8 @@ public partial class HandFan : Control
         var totalWidth = width + spread * Math.Max(0, count - 1);
         var start = (Size.X - totalWidth) / 2f;
         var center = (count - 1) / 2f;
-        var focused = _deploying ? -1 : _hovered >= 0 ? _hovered : _selected;
+        // 战斗中卡面自己的描边表达悬停与选中，点击区域始终留在原位。
+        var focused = _deploying || _battleHand ? -1 : _hovered >= 0 ? _hovered : _selected;
 
         for (var index = 0; index < count; index++)
         {
@@ -119,11 +119,9 @@ public partial class HandFan : Control
                 // Bound the arc even at eight cards. The bottom margin includes the
                 // tilted outer corners, keeping the title strip inside the viewport.
                 var arc = distance / Mathf.Max(1.5f, center);
-                angle = active ? 0f : arc * 5f;
-                scale = active ? BattleHoverScale : 1f;
+                angle = arc * 5f;
+                scale = 1f;
                 y = Size.Y - height - 25f + 14f * arc * arc + height * .65f * _deployment;
-                // Keep the bottom hit area under the pointer while the face rises.
-                if (active) y -= 12f;
             }
             if (_dealProgress < 1)
             {

@@ -66,7 +66,7 @@ public static class PlayerProgress
     {
         var catalog = cards.ToArray();
         var all = catalog.Select(card => card.id.ToString()).ToHashSet(StringComparer.Ordinal);
-        var owned = DeckPresetStore.Starter(catalog).CardIds.ToHashSet(StringComparer.Ordinal);
+        var owned = DeckPresetStore.StarterCards(catalog).ToHashSet(StringComparer.Ordinal);
         owned.UnionWith(catalog.Where(card => AdditionalStarterCodes.Contains(card.design_code)).Select(card => card.id.ToString()));
         owned.UnionWith((profile ?? Read()).RecruitedCards.Where(all.Contains));
         return owned;

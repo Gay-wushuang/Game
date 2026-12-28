@@ -34,13 +34,28 @@ public partial class MainMenu : Control
         Place(exit, .042f, .705f, .157f, .765f);
 
         var campaign = StoryRun.Latest();
-        ProgressPanel(campaign);
+        bool unlocked = ReliefProgress.Unlocked;
+        if (!unlocked)
+        {
+            foreach (var name in new[] { "RecruitButton", "LabButton", "PrepareButton" })
+            {
+                var button = GetNode<Button>(name);
+                button.Disabled = true;
+                button.TooltipText = "达成《换防》的任一结局后开放";
+            }
+            GetNode<Button>("StartButton").TooltipText = "第一章 · 换防";
+        }
+        ProgressPanel(campaign, unlocked);
         PlayerBar(campaign);
     }
 
     private void Menu(string name, string title, string icon, float top, string target)
     {
-        var button = PeripheralLayout.Button(name, title, () => SceneRouter.Instance.GoTo(target),
+        var button = PeripheralLayout.Button(name, title, () =>
+        {
+            if (target == SceneRouter.Scenes.ModeSelect && !ReliefProgress.Unlocked) ModeSelect.EnterRelief();
+            else SceneRouter.Instance.GoTo(target);
+        },
             primary: target == SceneRouter.Scenes.ModeSelect);
         AcademyStyle.Icon(button, icon, AcademyStyle.MenuIcon);
         button.ThemeTypeVariation = "DisplayButton";
@@ -48,7 +63,7 @@ public partial class MainMenu : Control
         Place(button, .042f, top, .228f, top + .074f);
     }
 
-    private void ProgressPanel(CampaignSave? campaign)
+    private void ProgressPanel(CampaignSave? campaign, bool unlocked)
     {
         var panel = Frame("ProgressPanel", "panel_outer");
         Place(panel, .745f, .064f, .963f, .32f);
@@ -58,6 +73,15 @@ public partial class MainMenu : Control
         var heading = new HBoxContainer();
         heading.AddThemeConstantOverride("separation", 12);
         column.AddChild(heading);
+        if (!unlocked)
+        {
+            heading.AddChild(AcademyArt.Emblem("story", 36));
+            heading.AddChild(Caption("第一章 · 换防", 27, AcademyStyle.Gold));
+            column.AddChild(Caption("从北门的第三夜开始。", 22));
+            column.AddChild(Caption("用战局树回到出牌之前。", 19));
+            column.AddChild(Caption("达成任一结局，开放其他模式。", 19, AcademyStyle.Mint));
+            return;
+        }
         heading.AddChild(AcademyArt.Emblem("star", 36));
         heading.AddChild(Caption("游戏进度", 27, new Color(1, .86f, .57f)));
         var lastStage = StoryRun.FindStage(campaign?.LastStage ?? 0);

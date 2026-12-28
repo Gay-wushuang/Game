@@ -38,6 +38,12 @@ public partial class UnitSlot
         return new(right ? Right(y/Size.Y) : Left(y/Size.Y), y);
     }
 
+    internal (Vector2 Top, Vector2 Bottom) ArrivalSeam()
+    {
+        var canvas = GetGlobalTransformWithCanvas();
+        return (canvas * new Vector2(Right(0), 0), canvas * Join(true));
+    }
+
     private void RedrawPanel()
     {
         QueueRedraw();
@@ -64,9 +70,13 @@ public partial class UnitSlot
     {
         if (_portrait == null) return;
         RedrawPanel();
+        if (_skill.Visible)
+        {
+            float buttonX = Mathf.Max(12, Size.X - _skill.Size.X - 20);
+            _skill.Position = new Vector2(buttonX, Mathf.Max(12, Cut(buttonX) + 22));
+        }
         var texture = _portrait.Texture;
         if (texture == null || Size.Y < 2) return;
-        _skill.Position = new Vector2(Mathf.Max(12, Size.X - 148), Mathf.Max(12, Cut(Size.X-148) + 26));
         var definition = Previewing ? PlacementHero?.Definition : Unit?.Definition as HeroDefinition;
         bool closeup = definition != null && definition.battle_portrait == texture;
         _crop.SetShaderParameter("closeup", closeup);
@@ -102,15 +112,30 @@ public partial class UnitSlot
         _portrait.FlipH = Mathf.Abs(middle) <= 1 ? !Enemy : middle < 0;
         float share = Size.X / Mathf.Max(1, RowWidth);
         float room = Mathf.SmoothStep(.2f, Enemy ? 1f / 3 : .25f, share);
-        float height = Size.Y * (Enemy ? Mathf.Lerp(1.185f, 1.365f, room) : Mathf.Lerp(1.37f, 1.45f, room)) * hero.portrait_zoom;
-        // 三人以上尽量保留牵线的外沿，同时保证窄格里仍能看清表情。
-        if (hero.portrait_bleed_top)
-            height = Mathf.Clamp(Size.X * .99f, Size.Y * 1.16f, height);
-        float top = Enemy
-            ? (hero.portrait_bleed_top ? 0 : Size.Y * Mathf.Lerp(First ? .145f : .066f, .055f, room))
-            : Cut(PortraitX) + Size.Y * (hero.portrait_bleed_top ? -.065f : _placement ? .045f : -.107f);
+        float aspect = texture.GetSize().Aspect();
+        float height, top;
+        if (aspect <= .6f)
+        {
+            // 纵向全身图保留了原画的透明留白。按眼位取上半身，窄长画布适当放大。
+            float scale = Enemy ? Mathf.Lerp(2.45f, 2.67f, room) : Mathf.Lerp(2.58f, 2.76f, room);
+            if (hero.portrait_bleed_top) scale *= .91f;
+            height = Size.Y * scale * (1 + Mathf.Max(0, .5f - aspect)) * hero.portrait_zoom;
+            float eyes = Enemy ? Size.Y * .405f
+                : Cut(PortraitX) + Size.Y * (_placement ? .41f : hero.portrait_bleed_top ? .31f : .275f);
+            top = eyes - height * hero.portrait_eye_y;
+        }
+        else
+        {
+            // 已构图的横版及方形半身像沿用原有取景。
+            height = Size.Y * (Enemy ? Mathf.Lerp(1.185f, 1.365f, room) : Mathf.Lerp(1.37f, 1.45f, room)) * hero.portrait_zoom;
+            if (hero.portrait_bleed_top)
+                height = Mathf.Clamp(Size.X * .99f, Size.Y * 1.16f, height);
+            top = Enemy
+                ? (hero.portrait_bleed_top ? 0 : Size.Y * Mathf.Lerp(First ? .145f : .066f, .055f, room))
+                : Cut(PortraitX) + Size.Y * (hero.portrait_bleed_top ? -.065f : _placement ? .045f : -.107f);
+        }
 
-        // 沿眼睛所在高度取斜切画格的中心。半身画布已预先构图，直接从原图采样到最终显示尺寸。
+        // 沿眼睛所在高度取斜切画格的中心，直接从原图采样到最终显示尺寸。
         float eyeLine = (top + height * hero.portrait_eye_y) / Size.Y;
         float center = PortraitX + (Left(eyeLine) + Right(eyeLine) - Size.X) * .5f;
         _portrait.Size = new Vector2(height * texture.GetWidth() / texture.GetHeight(), height).Round();
@@ -159,15 +184,27 @@ public partial class UnitSlot
             DrawLine(start,farR,Ink,Gutter+5,true);
             DrawLine(b,farR,Paper,Gutter-2,true);
         }
-        if (Focused)
+        if (Focused || _legalCardTarget || _storyTarget)
         {
-            DrawLine(a+inset,b+inset,Accent,6,true);
-            if (!First) DrawLine(a+inset,farL,Accent,6,true);
-            if (!Last) DrawLine(b+inset,farR,Accent,6,true);
+            var edge = Focused ? Accent : new Color(AcademyStyle.Gold, .85f);
+            float stroke = Focused || _storySelected ? 6 : 3;
+            DrawLine(a+inset,b+inset,edge,stroke,true);
+            if (!First) DrawLine(a+inset,farL,edge,stroke,true);
+            if (!Last) DrawLine(b+inset,farR,edge,stroke,true);
         }
     }
 
 
+
+    private string _intent = "";
+    private Color _intentTone;
+    internal void SetBattleIntent(string text, Color tone)
+    {
+        if (_intent == text && _intentTone == tone) return;
+        _intent = text;
+        _intentTone = tone;
+        _caption.QueueRedraw();
+    }
 
     private void DrawCaption()
     {
@@ -213,6 +250,17 @@ public partial class UnitSlot
         x = Mathf.Clamp(x,Left(t)+22,Right(t)-width-22);
         int bonus = Previewing ? _placementHp : 0;
         int hp = unit.Hp+bonus, max = unit.MaxHp+bonus;
+        if (_compactCaption && !_hovered && !Focused && _intent.Length == 0 && !_placement)
+        {
+            var value = unit.ShieldPoints > 0 ? $"{hp}/{max}  +{unit.ShieldPoints}盾" : $"{hp}/{max}";
+            Strip(x,y,width,35,new Color(Ink,.92f),7);
+            Type(unit.Name,x+15,y+24,19,Paper,width*.47f);
+            Type(value,x+width*.53f,y+24,18,tone,width*.42f);
+            float fill = (width-15) * Mathf.Clamp((float)hp/Mathf.Max(1,max),0,1);
+            Strip(x,y+35,width-15,5,new Color("455067"),1);
+            if (fill > 1) Strip(x,y+35,fill,5,tone,1);
+            return;
+        }
         Strip(x+4,y+5,width,76,new Color(Ink,.36f));
         Strip(x,y,width,76,new Color(Ink,.96f));
         if (!_placement)
@@ -239,6 +287,12 @@ public partial class UnitSlot
         {
             Strip(x+10,y-34,width-14,32,_preview.Length>0 ? new Color("ffcf78") : tone,7);
             Type(note,x+14,y-11,17,Ink,width-32,true);
+        }
+        if (_intent.Length > 0 && !_placement)
+        {
+            Strip(x-6,y+78,width-14,30,_intentTone,7);
+            Strip(x+4,y+78,width-24,30,new Color(Ink,.92f),7);
+            Type(_intent,x+9,y+100,18,_intentTone,width-36,true);
         }
         if (bonus != 0)
         {

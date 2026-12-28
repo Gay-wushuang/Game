@@ -5,8 +5,6 @@ using System.Threading.Tasks;
 
 public partial class TrainingArena
 {
-	private readonly List<string> _immediateResponses = [];
-
 	// Lua 必须在下一段效果开始前拿到本次抽牌或伤害的结果。
 	// 这两个窗口没有玩家选择。复用规则与离场处理，保留外层事件和正在枚举的单位列表。
 	private bool TriggerImmediate(DeckState owner, PassiveEventContext current)
@@ -23,25 +21,31 @@ public partial class TrainingArena
 				if (!stays) _battle.RemovePassive(card);
 				card.FaceUp = true;
 				var exec = CardContext(card, current.SourceUnit, current.SubjectUnit, owner == _aiDeck, sync: false);
-				var before = CaptureEffects();
+				using var before = CaptureEffects();
 				var resolved = _cardResolver.Resolve(exec, out var error) || error == "CANCELLED" && exec.Cancelled;
 				if (resolved)
 				{
 					PassiveTriggerResolver.ResolveChain(exec);
 					var summary = PassiveResultText(exec, current);
-					_cardNotices.Play(null, BattleFeedback.Kind.Trigger, card.Definition.display_name);
+					_cardNotices.RevealResponse(card);
 					ShowEffects(card, before, summary);
-					_immediateResponses.Add($"「{card.Definition.display_name}」{summary}");
 					if (exec.Cancelled && current.SubjectUnit != null)
 					{
 						var row = owner == _deck ? _allies : _enemies;
 						if (row.FirstOrDefault(slot => slot.Unit == current.SubjectUnit) is { } slot)
-							_cardNotices.Play(slot, BattleFeedback.Kind.Cancel, "抵消伤害");
+							_cardNotices.Publish(new(slot, BattleFeedback.Kind.Cancel, "抵消伤害", "cancel"), card);
 					}
 				}
 				else AddLog($"[color=ff6666]伏牌结算失败[/color] 「{card.Definition.display_name}」{error}");
 				foreach (var mirror in BoundMirrors(card, owner.OwnerId))
+				{
+					if (resolved)
+					{
+						mirror.Card.FaceUp = true;
+						_cardNotices.RevealResponse(mirror.Card);
+					}
 					ApplyMirror(mirror, card, resolved);
+				}
 				if (!stays) PassiveTriggerResolver.FinishLeaving(owner, card, resolved);
 				if (exec.Cancelled) return true;
 			}
@@ -88,12 +92,11 @@ public partial class TrainingArena
 		var exec = CardContext(mirror, ai: placed.OwnerId == "ai", sync: false);
 		if (resolved)
 		{
-			var before = CaptureEffects();
+			using var before = CaptureEffects();
 			ExpansionPassiveEffects.CopyEffect(exec, subject);
-			_cardNotices.Play(null, BattleFeedback.Kind.Trigger, mirror.Definition.display_name);
 			ShowEffects(mirror, before, $"复制「{subject.Definition.display_name}」");
 		}
-		else AddLog("[color=ffcc88]镜像[/color] 记录的伏牌未能生效，「镜花水月」随之失效。");
+		else AddLog("[color=ffcc88]镜像[/color] 记录的伏牌未能生效，镜像随之解除。");
 		PassiveTriggerResolver.FinishLeaving(exec.OwnerDeck, mirror, resolved);
 	}
 
@@ -105,21 +108,21 @@ public partial class TrainingArena
 			if (stacks > 1)
 			{
 				unit.RuntimeInts["charge_stacks"] = stacks - 1;
-				_cardNotices.Play(slot, BattleFeedback.Kind.Buff, $"蓄势剩余 {stacks - 1} 层");
+				_cardNotices.Publish(new(slot, BattleFeedback.Kind.Buff, $"蓄势剩余 {stacks - 1} 层", "charge_stacks"));
 				continue;
 			}
 			unit.RuntimeInts.Remove("charge_stacks");
 			if (unit.RuntimeInts.Remove("charge_bonus", out int gain)) unit.Attack = Math.Max(0, unit.Attack - gain);
 			var targets = (ai ? _allies : _enemies).Where(s => s.Unit is { Alive: true, CountsForOutcome: true }).ToArray();
-			if (targets.Length == 0 || !unit.CanAttack || unit.RuntimeFlags.Contains("rest_no_attack"))
+			if (targets.Length == 0 || !unit.CanAttack || unit.RuntimeInts.GetValueOrDefault("dormant") > 0 || unit.RuntimeFlags.Contains("rest_no_attack"))
 			{
-				AddLog($"「蓄势待发」{unit.Name} 当前无法攻击，跳过额外攻击。");
+				AddLog($"{unit.Name} 当前无法攻击，跳过蓄力后的额外攻击。");
 				continue;
 			}
 			var target = ai ? targets[_battle.Random.Next(targets.Length)] :
-				targets[await AskPick($"蓄势待发　为{unit.Name}选择攻击目标",
+				targets[await AskPick($"蓄力完成　为{unit.Name}选择攻击目标",
 					targets.Select(s => $"{s.SlotIndex + 1} 号位　{s.Unit!.Name}　HP {s.Unit.Hp}").ToArray())];
-			AddLog($"[color=ffcc66]蓄势待发[/color] {unit.Name} 发动免费额外攻击。");
+			AddLog($"[color=ffcc66]蓄力完成[/color] {unit.Name} 发动免费额外攻击。");
 			await ResolveAttack(slot, target, ai, free: true);
 			if (_battle.IsFinished) return;
 		}
@@ -153,11 +156,16 @@ public partial class TrainingArena
 			if (Expires(unit, "breaker")) EndBreaker(unit);
 			if (!Expires(unit, "temporary")) continue;
 			unit.RuntimeInts.Remove("temporary_release_star", out int release);
-			if (release >= 4) unit.Star = release >= 5 ? 1 : 0;
+			if (release >= 4)
+			{
+				int finalStar = release >= 5 ? 1 : 0;
+				unit.LowerStarTo(finalStar);
+				unit.Star = finalStar;
+			}
 			else
 			{
 				slot.SetUnit(null);
-				AddLog($"「天降神兵」{unit.Name} 临时部署到期，离场。");
+				AddLog($"{unit.Name} 临时部署到期，离场。");
 			}
 		}
 		SynchronizeBattleState();

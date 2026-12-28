@@ -6,9 +6,26 @@ public partial class ModeSelect : Control
     {
         GetNode<Control>("Bg").Visible = false;
         GetNode<Control>("PlayerBar").Visible = false;
-        var column = PeripheralLayout.Build(this, "选择模式", "推进故事、完成挑战、参加学院积分赛，或邀请朋友进行双人切磋。", "star");
+        var unlocked = ReliefProgress.Unlocked;
+        var column = PeripheralLayout.Build(this, "选择模式", unlocked
+            ? "回到北门探索另一条路线，或带上自己的卡组前往学院。"
+            : "从北门开始。达成任一结局后，其他模式开放。", "star");
         var featured = Row(column, 1.35f);
-        Mode(featured, GetNode<Button>("%StoryButton"), "故事模式", "学院冒险 · 三章九关",
+        var chapter = new Button { Name = "ReliefChapterButton" };
+        var endings = ReliefProgress.Endings;
+        Mode(featured, chapter, "第一章 · 换防",
+            endings.Count > 0 ? $"已见 {endings.Count} 个结局　初次 · {endings[0]}" : "北门第三夜 · 剧情教学",
+            "archive", "story", SceneRouter.Scenes.Battle);
+        chapter.Owner = this;
+        chapter.UniqueNameInOwner = true;
+        if (endings.Count > 0) chapter.TooltipText = "已达成的结局\n" + string.Join("\n", endings);
+        if (!unlocked)
+        {
+            foreach (var name in new[] { "%StoryButton", "%ChallengeButton", "%ArenaButton", "%PvpButton" })
+                GetNode<Button>(name).Hide();
+            return;
+        }
+        Mode(featured, GetNode<Button>("%StoryButton"), "学院战役", "学院冒险 · 三章九关",
             "forest", "story", SceneRouter.Scenes.LevelSelect);
         var training = new Button { Name = "TrainingButton" };
         Mode(featured, training, "训练场", "与 AI 对战或练习出牌", "training", "heroes", SceneRouter.Scenes.Prepare);
@@ -43,7 +60,8 @@ public partial class ModeSelect : Control
         button.MouseDefaultCursorShape = CursorShape.PointingHand;
         PeripheralLayout.StyleButton(button);
         button.TooltipText = title + " · " + status;
-        button.Pressed += () => OpenMode(destination);
+        if (destination == SceneRouter.Scenes.Battle) button.Pressed += EnterRelief;
+        else button.Pressed += () => OpenMode(destination);
         var inset = new MarginContainer { MouseFilter = MouseFilterEnum.Ignore };
         button.AddChild(inset); inset.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         foreach (var side in new[] { "margin_left", "margin_right" }) inset.AddThemeConstantOverride(side, 32);
@@ -65,6 +83,14 @@ public partial class ModeSelect : Control
         caption.AddChild(copy);
         copy.AddChild(PeripheralLayout.Label(title, 29, Colors.White));
         copy.AddChild(PeripheralLayout.Label(status, 19, new Color(.97f, .81f, .56f)));
+    }
+
+    internal static void EnterRelief()
+    {
+        BattleScenarioSession.Clear();
+        StoryRun.StartTraining();
+        ReliefSession.Start(story: true);
+        SceneRouter.Instance.LoadAndEnter(SceneRouter.Scenes.Battle);
     }
 
     private static void OpenMode(string destination)

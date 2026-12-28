@@ -1,0 +1,40 @@
+[gd_resource type="Resource" script_class="HeroDefinition" load_steps=3 format=3]
+[ext_resource type="Script" path="res://scripts/data/HeroDefinition.cs" id="1"]
+[ext_resource type="Texture2D" path="res://assets/art/heroes/hero_role_6/hero_role_6_portrait_keyed.png" id="2"]
+[resource]
+script = ExtResource("1")
+id = &"hero_role_6"
+display_name = "夜鸩"
+description = "以连击叠毒，在穿透防线与下回合行动间取舍。"
+tags = PackedStringArray("刺客", "鸩毒", "穿透")
+artwork = ExtResource("2")
+custom_fields = {"leader_duration": 5}
+battle_portrait = ExtResource("2")
+portrait_center_x = 0.507
+portrait_eye_y = 0.128
+portrait_zoom = 1.0
+idle_artwork = ExtResource("2")
+attack_artwork = ExtResource("2")
+skill_artwork = ExtResource("2")
+hit_artwork = ExtResource("2")
+defeated_artwork = ExtResource("2")
+character_number = 6
+hero_type = 1
+initial_star = 0
+max_hp = 75
+attack = 17
+innate_ability = &"venom_strike"
+skill_ids = PackedStringArray("venom_pierce")
+skill_names = PackedStringArray("剧毒穿透")
+skill_costs = PackedInt32Array(1)
+skill_enemy_targets = PackedInt32Array(1)
+skill_cooldown = 4
+skill_cooldowns = PackedInt32Array(4)
+passive_text = "普攻造成生命伤害时叠1层鸩毒，最多3层，每层各持续2回合。每层降低1点普攻伤害，回合末受3点毒伤。"
+skill_1_text = "消耗本次普攻，造成攻击力70%的真伤并附2层鸩毒。下回合沉寂，不能攻击、反伤或施放技能。"
+skill_2_text = ""
+skill_1_at_five = "消耗本次普攻，造成攻击力70%的真伤并附2层鸩毒。下回合普攻伤害减半，免于沉寂。"
+leader_bonus_text = "首击破阵，首次普攻造成生命伤害时多施加1层鸩毒。"
+star_attack_choices = PackedInt32Array(8, 0, 0, 12, 0, 35)
+star_hp_choices = PackedInt32Array(15, 0, 0, 25, 0, 40)
+star_progression_text = "2星鸩毒上限4层；5星穿透后免于沉寂；6星无职业。"

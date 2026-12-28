@@ -6,14 +6,34 @@ internal static class AcademyStyle
     internal static readonly Color Ink = new("0c1423"), Paper = new("fff6e5"),
         Mint = new("56ead1"), Coral = new("ff7965"), Gold = new("ffd17c"),
         Muted = new("b4c3d7"), Slate = new("192a40"), Hover = new("264559");
-    internal const int HudIcon = 26, DialogIcon = 28, MenuIcon = 48;
+    internal const int HudIcon = 24, DialogIcon = 28, MenuIcon = 48;
 
     internal static void Icon(Button button, string key, int size)
     {
         button.TextureFilter = CanvasItem.TextureFilterEnum.Nearest;
-        button.Icon = AcademyArt.Icon(key);
+        var hud = button.ThemeTypeVariation == "HudButton";
+        var glyph = hud ? BattleGlyph.Create(key, size) : null;
+        // Also support builds without the SVG loader. These two HUD symbols
+        // don't have an equivalent file in the large menu icon set.
+        if (key == "close" && glyph == null)
+        {
+            button.Text = "×";
+            button.AccessibilityName = button.TooltipText;
+            return;
+        }
+        button.Icon = glyph ?? AcademyArt.Icon(key == "battle_info" ? "target" : key);
         button.AddThemeConstantOverride("icon_max_width", size);
-        button.AddThemeConstantOverride("h_separation", size >= MenuIcon ? 22 : 10);
+        button.AddThemeConstantOverride("h_separation", hud ? 6 : size >= MenuIcon ? 22 : 10);
+        if (glyph != null)
+        {
+            var normal = button.GetThemeStylebox("normal") as AcademyButtonFace;
+            var accent = normal?.Accent ?? Paper;
+            button.AddThemeColorOverride("icon_normal_color", accent);
+            button.AddThemeColorOverride("icon_focus_color", accent);
+            button.AddThemeColorOverride("icon_hover_color", Gold);
+            button.AddThemeColorOverride("icon_pressed_color", Ink);
+            button.AddThemeColorOverride("icon_hover_pressed_color", Ink);
+        }
         if (size == MenuIcon)
         {
             foreach (var state in new[] { "normal", "hover", "pressed", "disabled" })
@@ -37,48 +57,48 @@ internal static class AcademyStyle
         button.TextureFilter = CanvasItem.TextureFilterEnum.Nearest;
         button.MouseDefaultCursorShape = Control.CursorShape.PointingHand;
         if (button is not OptionButton) button.ThemeTypeVariation = hud ? "HudButton" : "DenseButton";
-        button.AddThemeFontSizeOverride("font_size", compact ? 18 : 22);
+        button.AddThemeFontSizeOverride("font_size", hud ? 18 : compact ? 19 : 22);
         var mark = destructive ? Coral : accent ?? (primary ? Paper : Mint);
         var face = primary ? Mint : light ? Paper : hud ? new Color(Ink, .94f) : Slate;
-        var text = primary || light ? Ink : destructive ? Coral : hud ? mark : Paper;
+        var text = primary || light ? Ink : destructive ? Coral : Paper;
         // A button containing a view (mode art, campaign, duel units) has separate
         // captions. Preserve their light-on-dark contrast while pressed.
         var tile = button.Text.Length == 0 && !hud && !destructive && button is not OptionButton;
         var down = tile ? new Color("164d52") : destructive ? Coral : primary ? new Color("2bcbb5") : Mint;
         // AcceptDialog resets its action buttons' custom minimum size on layout.
         // Reserve the hit area in the style margins so it survives each popup.
-        var side = hud ? 7 : compact ? 32 : 24;
+        var side = hud ? (button.Text.Length == 0 ? 9 : 11) : compact ? 34 : 24;
         var vertical = hud ? 5 : compact ? 13 : 10;
         AcademyButtonFace Face(Color fill, Color stripe) => new()
         {
-            Fill = fill, Accent = stripe, Primary = primary,
-            ContentMarginLeft = side, ContentMarginRight = primary && !compact ? 50 : side,
+            Fill = fill, Accent = stripe, Primary = primary, Hud = hud,
+            ContentMarginLeft = hud ? side + 3 : side, ContentMarginRight = primary && !compact ? 50 : side,
             ContentMarginTop = vertical, ContentMarginBottom = vertical
         };
         var pressed = Face(down, tile ? Mint : Ink);
         pressed.Pressed = true;
-        var disabled = Face(new Color("202b3c"), new Color("62748a"));
+        var disabled = Face(new Color("1c283b"), new Color("63778f"));
         disabled.Disabled = true;
         button.AddThemeStyleboxOverride("normal", Face(face, mark));
         button.AddThemeStyleboxOverride("hover", Face(primary ? Paper : Hover, destructive ? Coral : Gold));
         button.AddThemeStyleboxOverride("pressed", pressed);
         button.AddThemeStyleboxOverride("hover_pressed", pressed);
         button.AddThemeStyleboxOverride("disabled", disabled);
-        button.AddThemeStyleboxOverride("focus", new AcademyButtonFace { Focus = true });
+        button.AddThemeStyleboxOverride("focus", new AcademyButtonFace { Focus = true, Hud = hud });
         button.AddThemeColorOverride("font_color", text);
         button.AddThemeColorOverride("font_focus_color", text);
         button.AddThemeColorOverride("font_hover_color", primary ? Ink : Paper);
         button.AddThemeColorOverride("font_pressed_color", tile ? Paper : Ink);
         button.AddThemeColorOverride("font_hover_pressed_color", tile ? Paper : Ink);
         button.AddThemeColorOverride("font_disabled_color", Muted);
-        button.AddThemeColorOverride("icon_disabled_color", new Color(Muted, .68f));
+        button.AddThemeColorOverride("icon_disabled_color", new Color(Muted, .8f));
     }
 
     internal static StyleBoxFlat Panel(bool inner = false, int inset = 24)
     {
         var panel = new StyleBoxFlat
         {
-            BgColor = new Color(inner ? Slate : Ink, .96f),
+            BgColor = new Color(inner ? Slate : Ink, .98f),
             BorderWidthLeft = inner ? 3 : 5,
             BorderColor = inner ? new Color("566d8a") : Mint,
             CornerRadiusTopRight = 12,
@@ -95,7 +115,7 @@ internal static class AcademyStyle
         panel.ShadowSize = 0;
         panel.BorderColor = destructive ? Coral : Mint;
         dialog.AddThemeStyleboxOverride("panel", panel);
-        dialog.AddThemeConstantOverride("buttons_separation", 12);
+        dialog.AddThemeConstantOverride("buttons_separation", 14);
         dialog.MinSize = dialog.MinSize.Max(new Vector2I(392, 164));
         var body = dialog.GetLabel();
         body.ThemeTypeVariation = "DialogLabel";

@@ -32,7 +32,10 @@ public static class ExpansionActiveEffects
             "MEND_BROKEN_MIRROR" when !Friendly(c).Concat(Opposing(c)).Any(Linked) => "当前场上没有绑定状态",
             "HEAVENLY_REINFORCEMENT" when c.DeployReserveHero == null => "目前不能部署后备英雄",
             "STEAL_DAYLIGHT" when !SelectCopies(c, out _) => "请从敌方弃牌堆顶三张牌中选择",
-            "UNDERMINE" when !SelectDiscards(c, out _) => "请选择有效的敌方手牌",
+            "UNDERMINE" when c.OpponentDeck.Hand.Count == 0 && c.Selection != null => "所选敌方手牌已失效，请重新出牌",
+            "UNDERMINE" when c.OpponentDeck.Hand.Count == 0 && c.State.PendingUndermine(c.OpponentDeck.OwnerId) > 0
+                => "敌方已有待结算的釜底抽薪，不能重复预埋",
+            "UNDERMINE" when c.OpponentDeck.Hand.Count > 0 && !SelectDiscards(c, out _) => "请选择有效的敌方手牌",
             "BREAKER" when Friendly(c).Count(CardApi.Eligible) >= Opposing(c).Count(CardApi.Eligible)
                 => "破局者仅可在己方存活英雄较少时使用",
             _ => ""
@@ -69,8 +72,7 @@ public static class ExpansionActiveEffects
                 break;
             case "GRAFT_BUFF":
                 SelectBuffs(c, out var buffs);
-                // 战场同步单位时按槽位排序。并列最高攻时保留最左边的单位。
-                var recipient = Friendly(c).Where(CardApi.Eligible).MaxBy(unit => unit.Attack)!;
+                var recipient = BuffRecipient(c);
                 foreach (var key in buffs) TransferBuff(c.Target!, recipient, key);
                 break;
             case "BURN_BOOKS":
@@ -136,6 +138,11 @@ public static class ExpansionActiveEffects
                 }
                 break;
             case "UNDERMINE":
+                if (c.OpponentDeck.Hand.Count == 0)
+                {
+                    if (!c.State.TryArmUndermine(c.OpponentDeck.OwnerId, UndermineCount(star))) c.Cancelled = true;
+                    break;
+                }
                 SelectDiscards(c, out var discarded);
                 foreach (var held in discarded) CardApi.DiscardByEffect(c, c.OpponentDeck, held);
                 break;
@@ -147,8 +154,10 @@ public static class ExpansionActiveEffects
         CardApi.SelectCards(c, c.OpponentDeck.DiscardPile.TakeLast(3).Reverse(), 1,
             c.Source!.Star >= 5 ? 3 : c.Source.Star >= 4 ? 2 : 1, false, out cards);
 
+    internal static int UndermineCount(int star) => star >= 3 ? 2 : 1;
+
     private static bool SelectDiscards(CardExecutionContext c, out List<CardInstance> cards) =>
-        CardApi.SelectCards(c, c.OpponentDeck.Hand, 1, c.Source!.Star >= 3 ? 2 : 1, false, out cards);
+        CardApi.SelectCards(c, c.OpponentDeck.Hand, 1, UndermineCount(c.Source!.Star), false, out cards);
 
     private static bool SelectBooks(CardExecutionContext c, out List<CardInstance> books, out List<UnitState> victims)
     {
@@ -181,11 +190,25 @@ public static class ExpansionActiveEffects
         return keys;
     }
 
+    private static UnitState BuffRecipient(CardExecutionContext c)
+    {
+        // 单位列表可能按部署顺序构造。攻击相同时以战场槽位为准，未绑定槽位的模拟对局沿用列表顺序。
+        var friends = Friendly(c);
+        var best = friends.Where(CardApi.Eligible).MaxBy(unit => unit.Attack)!;
+        for (int slot = 0; slot < 5; slot++)
+        {
+            var candidate = c.State.GetSlotUnit(c.OwnerDeck.OwnerId, slot);
+            if (candidate != null && candidate.Attack == best.Attack && CardApi.Eligible(candidate) && friends.Contains(candidate))
+                return candidate;
+        }
+        return best;
+    }
+
     private static bool SelectBuffs(CardExecutionContext c, out List<string> selected)
     {
         int limit = c.Source!.Star >= 4 ? 2 : 1;
         var available = TransferableBuffs(c.Target!);
-        selected = c.Selection?.SelectedCardIds is { Count: > 0 } ids ? ids : available.Take(limit).ToList();
+        selected = c.Selection == null ? available.Take(limit).ToList() : c.Selection.SelectedCardIds;
         return selected.Count > 0 && selected.Count <= limit && selected.Distinct().Count() == selected.Count
             && selected.All(available.Contains);
     }
@@ -208,6 +231,11 @@ public static class ExpansionActiveEffects
         to.RuntimeInts[bonusKey] = bonus;
         if (timerKey.Length > 0 && from.RuntimeInts.Remove(timerKey, out var remaining))
             to.RuntimeInts[timerKey] = remaining;
+        if (key == "final_defense_turns")
+        {
+            from.RuntimeFlags.Remove("final_defense_pending");
+            to.RuntimeFlags.Add("final_defense_pending");
+        }
         if (key == "breaker_bonus")
         {
             to.RuntimeInts.Remove("breaker_applied_round");
@@ -219,32 +247,40 @@ public static class ExpansionActiveEffects
 
     private static bool Linked(UnitState unit) => unit.LinkTurns > 0;
 
-    private static void BreakLinks(CardExecutionContext c, CardApi api)
+    internal const int LinkDamage = 8;
+
+    // AI 预估和正式结算使用同一组受伤者。一个人参与多组绑定时，每组记一次。
+    internal static UnitState[] LinkedParticipants(BattleState state)
     {
         // 祭司链接只在发起者记录对手槽位。双向旧存档可能同时记录两端，按配对去重。
         var pairs = new HashSet<(UnitState, UnitState)>();
         var participants = new HashSet<UnitState>();
-        var linked = c.State.PlayerUnits.Concat(c.State.EnemyUnits).Where(Linked).ToArray();
+        var linked = state.PlayerUnits.Concat(state.EnemyUnits).Where(Linked).ToArray();
         foreach (var unit in linked)
         {
-            bool player = c.State.PlayerUnits.Contains(unit);
-            var other = c.State.GetSlotUnit(player ? "ai" : "player", unit.LinkedEnemy);
+            bool player = state.PlayerUnits.Contains(unit);
+            var other = state.GetSlotUnit(player ? "ai" : "player", unit.LinkedEnemy);
             if (other != null)
             {
                 pairs.Add(player ? (unit, other) : (other, unit));
                 participants.Add(unit);
                 participants.Add(other);
             }
+        }
+        return pairs.SelectMany(p => new[] { p.Item1, p.Item2 })
+            .Concat(linked.Where(unit => !participants.Contains(unit))).ToArray();
+    }
+
+    private static void BreakLinks(CardExecutionContext c, CardApi api)
+    {
+        var hits = LinkedParticipants(c.State);
+        foreach (var unit in c.State.PlayerUnits.Concat(c.State.EnemyUnits).Where(Linked))
+        {
             unit.LinkedEnemy = -1;
             unit.LinkTurns = 0;
         }
-        foreach (var (first, second) in pairs)
-        {
-            api.DealDamage(first, 8, "STATUS");
-            api.DealDamage(second, 8, "STATUS");
-        }
-        foreach (var unit in linked.Where(unit => !participants.Contains(unit))) api.DealDamage(unit, 8, "STATUS");
-        if (linked.Length > 0 && c.Source!.Star >= 3)
+        foreach (var unit in hits) api.DealDamage(unit, LinkDamage, "STATUS");
+        if (hits.Length > 0 && c.Source!.Star >= 3)
         {
             if (c.OwnerDeck.OwnerId == "player") c.State.PlayerActionPoints++;
             else c.State.EnemyActionPoints++;

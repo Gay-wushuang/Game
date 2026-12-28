@@ -10,11 +10,13 @@ public sealed class PassiveTriggerResolver
         foreach (var placed in state.MatchingPassives(ownerId, eventKey).ToArray())
         {
             if (!CanTrigger(placed, context, state)) continue;
+            if (placed.Card.Definition.handler_key == "RESTRICT_HERO_ACTIONS"
+                && matches.Any(p => p.Card.Definition.handler_key == "RESTRICT_HERO_ACTIONS")) continue;
             matches.Add(placed);
             if (!StaysInGate(placed.Card, eventKey)) state.RemovePassive(placed.Card);
             // A cancelled event cannot spend another response to the same damage or draw.
             if (placed.Card.Definition.handler_key is "CANCEL_DRAW" or "CANCEL_DAMAGE" or "SUBSTITUTION" or "MUTUAL_DESTRUCTION"
-                or "SKIP_ENEMY_BATTLE_PHASE" or "COUNTER_PASSIVE_SET" or "SUMMON_DELAYED_RABBIT") break;
+                or "COUNTER_PASSIVE_SET" or "SUMMON_DELAYED_RABBIT") break;
         }
         return matches;
     }
@@ -60,6 +62,7 @@ public sealed class PassiveTriggerResolver
 
         return handler switch
         {
+            "RESTRICT_HERO_ACTIONS" => !state.HeroActionsRestricted(player ? "ai" : "player"),
             "EMERGENCY_DRAW" => deck.Hand.Count == 0,
             "GAMBLE_AP" => (player ? state.PlayerActionPoints : state.EnemyActionPoints) == 0,
             "HARD_CHOICE" => context.SubjectUnit is { Alive: true, CountsForOutcome: true } && subject != null,
@@ -70,7 +73,7 @@ public sealed class PassiveTriggerResolver
                 !state.PendingSummons.Any(p => p.OwnerId == context.SubjectOwnerId && p.SlotIndex == context.SubjectSlotIndex),
             "FINAL_DEFENSE" => (player ? state.PlayerUnits : state.EnemyUnits).Count(u => u.Alive && u.CountsForOutcome) == 1,
             "MUTUAL_DESTRUCTION" => !context.SuppressRecursiveResponses && context.PendingDamage >= damageTarget!.Hp,
-            "SUBSTITUTION" => !state.RuntimeFlags.Contains($"substitution_used:{owner}"),
+            "SUBSTITUTION" => SubstitutionTarget(state, owner, context) != null,
             "MIRROR_ILLUSION" => !card.RuntimeStrings.ContainsKey("mirror_instance")
                 && subject != null && ExpansionPassiveEffects.MirrorSafeHandlers.Contains(subject.Definition.handler_key),
             "CORROSIVE_FOG" or "DELAYED_FUSE" => card.RuntimeInts.GetValueOrDefault("last_passive_turn", -1) != state.Turn,
@@ -78,6 +81,16 @@ public sealed class PassiveTriggerResolver
             "DYING_WISH" => subject == card && context.RemovedByOwnerId.Length > 0 && context.RemovedByOwnerId != owner,
             _ => true,
         };
+    }
+
+    // PendingDamage 已扣除护甲和护盾并计算易伤。判定与实际执行共用同一条件。
+    internal static UnitState? SubstitutionTarget(BattleState state, string owner, PassiveEventContext? hit)
+    {
+        if (hit is not { EventKey: "BEFORE_DAMAGE", SuppressRecursiveResponses: false }
+            || hit.DamageTag is "TRUE" or "LIFE_COST" || state.RuntimeFlags.Contains($"substitution_used:{owner}"))
+            return null;
+        var target = hit.AttackTarget ?? hit.SubjectUnit;
+        return target is { Alive: true, CountsForOutcome: true } && hit.PendingDamage >= target.Hp ? target : null;
     }
 
     private static bool HasRedirectTarget(PassiveEventContext context) =>

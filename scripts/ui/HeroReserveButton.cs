@@ -62,9 +62,10 @@ public partial class HeroReserveButton : Button
         DrawColoredPolygon(face, bg);
         if (artwork != null)
         {
-            // 使用半身像上部的同一张原图，只在斜切头像内采样。旧英雄仍裁全身图的头部区域。
+            // 纵向全身图在双眼周围截取头像，方形半身像保留原倍率。
             var uv = new Vector2[face.Length];
-            var extent = artwork.GetSize() * (h * 2.53f * hero.portrait_zoom / artwork.GetHeight());
+            float scale = artwork.GetSize().Aspect() <= .6f ? 4.8f : 2.53f;
+            var extent = artwork.GetSize() * (h * scale * hero.portrait_zoom / artwork.GetHeight());
             for (int i = 0; i < uv.Length; i++)
                 uv[i] = hero.battle_portrait != null
                     ? (face[i] - new Vector2(w * .5f, h * .5f)) / extent + new Vector2(hero.portrait_center_x, hero.portrait_eye_y)

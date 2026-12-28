@@ -1,0 +1,40 @@
+[gd_resource type="Resource" script_class="HeroDefinition" load_steps=3 format=3]
+[ext_resource type="Script" path="res://scripts/data/HeroDefinition.cs" id="1"]
+[ext_resource type="Texture2D" path="res://assets/art/heroes/hero_role_8/hero_role_8_portrait_keyed.png" id="2"]
+[resource]
+script = ExtResource("1")
+id = &"hero_role_8"
+display_name = "曦和"
+description = "单体点燃或以自身为代价灼烧敌阵。"
+tags = PackedStringArray("祭司", "灼烧", "群攻")
+artwork = ExtResource("2")
+custom_fields = {"leader_duration": 5}
+battle_portrait = ExtResource("2")
+portrait_center_x = 0.474
+portrait_eye_y = 0.175
+portrait_zoom = 1.0
+idle_artwork = ExtResource("2")
+attack_artwork = ExtResource("2")
+skill_artwork = ExtResource("2")
+hit_artwork = ExtResource("2")
+defeated_artwork = ExtResource("2")
+character_number = 8
+hero_type = 3
+initial_star = 0
+max_hp = 80
+attack = 6
+innate_ability = &"solar_fire"
+skill_ids = PackedStringArray("sun_brand", "sun_pact")
+skill_names = PackedStringArray("日轮·初灼", "日轮·共焚")
+skill_costs = PackedInt32Array(0, 1)
+skill_enemy_targets = PackedInt32Array(1, 0)
+skill_cooldown = 3
+skill_cooldowns = PackedInt32Array(3, 4)
+passive_text = "敌人有烈焰印记时，每层灼烧额外造成2点伤害。灼烧上限3层，各持续2回合。"
+skill_1_text = "给一名敌人施加1层灼烧，每回合末受6点伤害，持续2回合。"
+skill_2_text = "全体敌方英雄和自己各叠1层灼烧，每回合末受4点伤害，持续2回合。"
+skill_1_at_five = "给一名敌人施加1层灼烧，每回合末受8点伤害，持续2回合。"
+leader_bonus_text = "前5轮，每轮首个友方主动技能额外点燃1名敌人，回合末造成3点伤害。"
+star_attack_choices = PackedInt32Array(3, 0, 0, 5, 0, 20)
+star_hp_choices = PackedInt32Array(20, 0, 0, 30, 0, 40)
+star_progression_text = "2星技能冷却缩短1回合；5星初灼提升至8点；6星无职业。"

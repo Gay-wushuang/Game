@@ -6,7 +6,7 @@ public partial class PassiveGate : PanelContainer
 {
     public event System.Action<CardInstance>? DetailRequested;
     private static readonly Color Enemy = BattleDecoration.Foe, Ally = BattleDecoration.Ally,
-        Ink = BattleDecoration.Ink, Paper = BattleDecoration.Paper, Gold = new("ffd17c"),
+        Ink = BattleDecoration.Ink, Paper = BattleDecoration.Paper, Gold = AcademyStyle.Gold,
         Leather = new("383057"), Gilt = new("ae6646");
     private static readonly Vector2 CoverSize = new(200, 112);
     private const int Gap = 12;
@@ -63,16 +63,13 @@ public partial class PassiveGate : PanelContainer
         _leaf.Draw += DrawTurningLeaf;
         var close = new Button
         {
-            Text = "×", TooltipText = "合上伏牌书", MouseDefaultCursorShape = CursorShape.PointingHand,
+            TooltipText = "合上伏牌书（Esc）",
             Shortcut = new Shortcut { Events = [new InputEventKey { Keycode = Key.Escape }] },
             CustomMinimumSize = new Vector2(44, 44)
         };
         _spread.AddChild(close);
+        BattleDecoration.ButtonStyle(close, "close");
         close.SetAnchorsAndOffsetsPreset(LayoutPreset.TopRight, LayoutPresetMode.Minsize, 13);
-        close.AddThemeStyleboxOverride("normal", new StyleBoxFlat { BgColor = Ink });
-        close.AddThemeStyleboxOverride("hover", new StyleBoxFlat { BgColor = new Color("a62648") });
-        close.AddThemeColorOverride("font_color", Paper);
-        close.AddThemeFontSizeOverride("font_size", 28);
         close.Pressed += _expandedPanel.Hide;
         GuiInput += OnGuiInput;
     }
@@ -87,6 +84,8 @@ public partial class PassiveGate : PanelContainer
             if (card.OwnerId == "player") _playerCards.Add(card.Card);
             else EnemyCardCount++;
         }
+        AccessibilityName = $"伏牌书，我方 {PlayerCardCount} 张，敌方 {EnemyCardCount} 张";
+        TooltipText = $"打开伏牌书　我方 {PlayerCardCount} 张 · 敌方 {EnemyCardCount} 张";
         QueueRedraw();
         if (Expanded) RefreshExpandedPanel();
     }
@@ -94,12 +93,15 @@ public partial class PassiveGate : PanelContainer
     public override void _Draw()
     {
         if (Size.X <= 0 || Size.Y <= 0) return;
-        var hot = _hovered || HasFocus() || Expanded;
+        var focused = HasFocus(true);
+        var hot = _hovered || focused || Expanded;
         var scale = Size / CoverSize;
         DrawSetTransform(Vector2.Zero, 0, scale);
         DrawColoredPolygon([new(38,16), new(200,7), new(188,105), new(41,111)], new Color(Ink, .6f));
         DrawColoredPolygon([new(36,11), new(197,4), new(188,97), new(37,104)], Ink);
         DrawColoredPolygon([new(66,11), new(201,5), new(189,19), new(192,10)], hot ? Ally : Gold);
+        if (focused)
+            DrawPolyline([new(36,11), new(197,4), new(188,97), new(37,104)], Gold, 2, true);
         DrawString(_display, new(91,36), "伏牌", HorizontalAlignment.Left, -1, 23, Paper);
         DrawColoredPolygon([new(169,16), new(180,25), new(167,34), new(172,25)], hot ? Ally : Gold);
         DrawLine(new(82,44), new(181,40), new Color(Paper,.28f), 1);
@@ -112,9 +114,9 @@ public partial class PassiveGate : PanelContainer
     private void DrawCount(float y, string side, int count, Color accent)
     {
         DrawString(_display, new(91,y), side, HorizontalAlignment.Left, -1, 18, accent);
-        DrawString(_display, new(143,y), count.ToString(), HorizontalAlignment.Left, -1, 21, Paper);
-        DrawString(GetThemeDefaultFont(), new(158,y), $"/{BattleState.PassiveGateCapacity}",
-            HorizontalAlignment.Left, -1, 16, new Color("c2c3d2"));
+        DrawString(_display, new(141,y), count.ToString(), HorizontalAlignment.Left, -1, 21, Paper);
+        DrawString(_display, new(156,y), $"/{BattleState.PassiveGateCapacity}",
+            HorizontalAlignment.Left, -1, 18, AcademyStyle.Muted);
     }
 
     private void DrawCover(bool hot)
@@ -251,7 +253,7 @@ public partial class PassiveGate : PanelContainer
             _spread.DrawString(_display, new(x+40,66), $"{count}/{BattleState.PassiveGateCapacity}",
                 HorizontalAlignment.Left, -1, 22, color);
             var footer = count == 0 ? "尚未设置伏牌" : enemy ? "触发前仅显示牌背" : "点击伏牌查看详情";
-            _spread.DrawString(_display, new(x-105,h-57), footer, HorizontalAlignment.Center, 210, 17, Leather);
+            _spread.DrawString(_display, new(x-105,h-57), footer, HorizontalAlignment.Center, 210, 18, Leather);
             if (count == 0) DrawEmptyPage(new(x, h/2 + 10));
         }
         _spread.DrawColoredPolygon([new(mid-10,27), new(mid+10,27), new(mid+10,98),

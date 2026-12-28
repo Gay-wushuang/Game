@@ -33,7 +33,8 @@ public partial class PvpLobby : Control
     public override void _Ready()
     {
         var data = GD.Load<TrainingContent>("res://data/training_content.tres");
-        _heroes = data.heroes.OrderBy(hero => hero.character_number).ToArray();
+        // 切磋使用独立的首发、后援与固定锦囊预设，不读取单人编队。
+        _heroes = data.StarterHeroes.ToArray();
         _cards = CardCatalog.Load().ToDictionary(card => card.id.ToString());
         _compatibility = PvpMatch.CompatibilitySignature(_heroes, _cards.Values);
         Render();

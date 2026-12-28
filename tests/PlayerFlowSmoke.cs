@@ -20,12 +20,19 @@ public partial class PlayerFlowSmoke : Node
         try
         {
             System.Environment.SetEnvironmentVariable(profileVariable, profile.FullName);
+            Check(ReliefProgress.Complete("北门覆灭"), "学院战役与挑战测试需要已走完第一章的档案");
             Engine.TimeScale = 5;
-            await PlayStory();
-            await PlayChallenges();
+            if (OS.GetCmdlineUserArgs().Contains("--team-only")) SceneRouter.Instance.ReturnTo(SceneRouter.Scenes.MainMenu);
+            else
+            {
+                await PlayStory();
+                await PlayChallenges();
+            }
+            await PlaySelectedTeam();
             // 返回主菜单刚启动了循环曲，等音频线程消费停止请求后再退出。
             AudioManager.Instance.StopMusic();
-            await ToSignal(tree.CreateTimer(0.35, ignoreTimeScale: true), SceneTreeTimer.SignalName.Timeout);
+            // --fixed-fps 会比音频线程跑得快，给实际音频线程留出停播时间。
+            OS.DelayMsec(100);
             AudioManager.Instance.QueueFree();
             await ToSignal(tree, SceneTree.SignalName.ProcessFrame);
             await ToSignal(tree, SceneTree.SignalName.ProcessFrame);
@@ -45,6 +52,133 @@ public partial class PlayerFlowSmoke : Node
             profile.Delete(recursive: true);
             tree.Quit(exitCode);
         }
+    }
+
+    private async Task PlaySelectedTeam()
+    {
+        var router = SceneRouter.Instance;
+        var menu = await Scene<MainMenu>();
+        Press(menu.GetNode<Button>("PrepareButton"));
+        var decks = await Scene<DeckSelect>();
+        Press((Button)decks.FindChild("Copy_starter", true, false));
+        var editor = await Scene<DeckEdit>();
+        Check(editor.FindChild("TrainingOpponentPicker", true, false) == null, "卡组编辑不应包含训练对手设置");
+        Press((Button)editor.FindChild("EditTeam", true, false));
+        var grid = editor.GetNode<GridContainer>("%CardGrid");
+        var save = editor.GetNode<Button>("%StartButton");
+        Button Hero(int number) => grid.GetNode<Button>($"Hero{number}");
+        Press(Hero(8));
+        Check(!Hero(8).ButtonPressed && !save.Disabled, "阵容已满时不应自动替换或变成五人");
+        for (int i = 1; i <= 4; i++)
+        {
+            Press(Hero(i));
+            Check(save.Disabled && !Hero(i).ButtonPressed, "阵容不足四人时不应允许保存");
+            Press(Hero(i + 4));
+            Check(!save.Disabled && Hero(i + 4).ButtonPressed, "候补未能加入编队");
+        }
+        Press(save);
+        decks = await Scene<DeckSelect>();
+        var cards = CardCatalog.Load();
+        var custom = DeckPresetStore.All(cards).Single(deck => deck.Id != DeckPresetStore.StarterId);
+        string[] team = ["hero_role_5", "hero_role_6", "hero_role_7", "hero_role_8"];
+        Check(custom.HeroIds.SequenceEqual(team), "复制并编辑卡组后未保存新阵容");
+        Press((Button)decks.FindChild($"Use_{custom.Id}", true, false));
+        Press((Button)decks.FindChild("BackButton", true, false));
+        menu = await Scene<MainMenu>();
+        Press(menu.GetNode<Button>("StartButton"));
+        Press((await Scene<ModeSelect>()).GetNode<Button>("%TrainingButton"));
+        var prepare = await Scene<PrepareUi>();
+        Press((Button)prepare.FindChild("EditTeam", true, false));
+        grid = prepare.GetNode<GridContainer>("%CardGrid");
+        Check(Hero(8).ButtonPressed && !Hero(1).ButtonPressed, "备战页没有恢复所选卡组的四位英雄");
+        var start = prepare.GetNode<Button>("%StartButton");
+        Press(Hero(7));
+        Check(start.Disabled, "备战页允许缺员开战");
+        Press(Hero(2));
+        Press(start);
+        var arena = await Scene<TrainingArena>();
+        await Until(() => !router.IsTransitioning, "新编队训练转场");
+        var opening = arena.CaptureSave();
+        string[] mixed = ["hero_role_5", "hero_role_6", "hero_role_8", "hero_role_2"];
+        Check(opening.PlayerHeroBagIds.SequenceEqual(mixed) && opening.EnemyHeroBagIds.SequenceEqual(mixed) &&
+            opening.SelectedHeroIds.SequenceEqual(mixed) && DeckPresetStore.Active(cards).HeroIds.SequenceEqual(mixed),
+            "战前换人没有进入训练场、AI 镜像或出战预设");
+        Press(arena.GetNode<Button>("%HeroBag"));
+        var reserve = arena.GetNode<Container>("%HeroList").GetChildren().OfType<HeroReserveButton>().Single(item => item.Hero.State.Id == mixed[0]);
+        Press(reserve);
+        var slot = arena.GetNode<HBoxContainer>("%AllyRow").GetChild<UnitSlot>(0);
+        slot.Activate();
+        await Until(() => slot.Unit?.Id == mixed[0] && !arena.GetNode<Button>("%SettingsButton").Disabled, "新英雄部署");
+        var path = Path.Combine(PlayerDataFile.Folder, "team-roundtrip.json");
+        Check(GameSaveManager.WriteSaveFile(path, arena.CaptureSave()), "写入编队战局失败");
+        GameSaveManager.SelectedHeroIds.Clear();
+        GameSaveManager.Instance.PendingSave = GameSaveManager.ReadSaveFile(path);
+        GameSaveManager.Instance.ResumePendingSave = true;
+        router.ReturnTo(SceneRouter.Scenes.MainMenu);
+        await Scene<MainMenu>();
+        router.ReturnTo(SceneRouter.Scenes.Battle);
+        arena = await Scene<TrainingArena>();
+        var restored = arena.CaptureSave();
+        Check(restored.PlayerSlots[0]?.DefinitionId == mixed[0] && restored.PlayerHeroBagIds.SequenceEqual(mixed.Skip(1)) &&
+            restored.SelectedHeroIds.SequenceEqual(mixed), "续战没有分别恢复部署、待命和原始出战名单");
+        arena.ResetTraining();
+        Check(arena.CaptureSave().PlayerHeroBagIds.SequenceEqual(mixed), "续战重开未恢复最初四人");
+        router.ReturnTo(SceneRouter.Scenes.MainMenu);
+        await Scene<MainMenu>();
+        GD.Print("[PASS] 八选四、复制卡组、战前换人、镜像训练、部署与读档重开");
+        await PlayTrainingOpponents(mixed, team);
+    }
+
+    private async Task PlayTrainingOpponents(string[] playerTeam, string[] newTeam)
+    {
+        var router = SceneRouter.Instance;
+        var catalog = TrainingContent.Catalog();
+        foreach (var selection in new[] { TrainingOpponent.Lineup.Original, TrainingOpponent.Lineup.New,
+                     TrainingOpponent.Lineup.Random, TrainingOpponent.Lineup.Mirror })
+        {
+            Press((await Scene<MainMenu>()).GetNode<Button>("StartButton"));
+            Press((await Scene<ModeSelect>()).GetNode<Button>("%TrainingButton"));
+            var prepare = await Scene<PrepareUi>();
+            var picker = (OptionButton)prepare.FindChild("TrainingOpponentPicker", true, false);
+            Check(picker.ItemCount == 4 && picker.GetSelectedId() == (int)TrainingOpponent.Lineup.Mirror,
+                "新进入自由训练时应恢复默认同阵容");
+            if (selection != TrainingOpponent.Lineup.Mirror)
+            {
+                var index = picker.GetItemIndex((int)selection);
+                picker.Select(index);
+                picker.EmitSignal(OptionButton.SignalName.ItemSelected, index);
+            }
+            var expected = selection switch
+            {
+                TrainingOpponent.Lineup.Original => catalog.TeamIds().ToArray(),
+                TrainingOpponent.Lineup.New => newTeam,
+                TrainingOpponent.Lineup.Random => TrainingOpponent.Resolve(catalog, catalog.ResolveTeam(playerTeam))
+                    .Select(hero => hero.id.ToString()).ToArray(),
+                _ => playerTeam
+            };
+            Check(catalog.IsValidTeam(expected), "训练对手应包含四个不同的英雄");
+            var summary = prepare.GetNode<Label>("%DeckValidation");
+            var opponents = catalog.ResolveTeam(expected).ToArray();
+            Check(summary.MouseFilter != Control.MouseFilterEnum.Ignore && summary.TooltipText.Length > 0 &&
+                summary.Text.Contains("敌方" + BattleRules.FormationText(BattleRules.FormationDamage(opponents))),
+                "备战页未更新敌方阵容加成或无法悬停查看说明");
+            if (selection != TrainingOpponent.Lineup.Mirror)
+                Check(opponents.All(hero => picker.TooltipText.Contains(hero.display_name)), "对手提示应列出实际出战的四名英雄");
+            Press(prepare.GetNode<Button>("%StartButton"));
+            var arena = await Scene<TrainingArena>();
+            await Until(() => !router.IsTransitioning, "训练对手加载");
+            var opening = arena.CaptureSave();
+            Check(opening.PlayerHeroBagIds.SequenceEqual(playerTeam) && opening.EnemyHeroBagIds.SequenceEqual(expected),
+                $"训练对手未按选项出战或影响我方阵容 {selection}");
+            TrainingOpponent.Restore(catalog, []);
+            Check(!TrainingOpponent.Capture().Any(), "旧档不能继承上一局的临时对手");
+            TrainingOpponent.Restore(catalog, opening.TrainingOpponentIds);
+            arena.ResetTraining();
+            Check(arena.CaptureSave().EnemyHeroBagIds.SequenceEqual(expected), "同局重开后不应改变对手");
+            router.ReturnTo(SceneRouter.Scenes.MainMenu);
+            await Scene<MainMenu>();
+        }
+        GD.Print("[PASS] 训练对手原四人、新四人、随机四人、重开稳定及重新进入恢复同阵容");
     }
 
     private async Task PlayStory()
@@ -70,6 +204,7 @@ public partial class PlayerFlowSmoke : Node
             Press(map.GetNode<Button>($"%Stage{stage.Id}"));
             Press(map.GetNode<Button>("%PrepareButton"));
             var prepare = await Scene<PrepareUi>();
+            Check(prepare.FindChild("TrainingOpponentPicker", true, false) == null, "故事关卡不应允许替换敌方");
             Press(prepare.GetNode<Button>("%StartButton"));
             await Scene<LoadingUi>();
             var arena = await Scene<TrainingArena>();
@@ -127,6 +262,7 @@ public partial class PlayerFlowSmoke : Node
             Press(challenges.GetNode<Button>($"%Challenge{i + 1}"));
             Press(challenges.GetNode<Button>("%StartChallenge"));
             var prepare = await Scene<PrepareUi>();
+            Check(prepare.FindChild("TrainingOpponentPicker", true, false) == null, "挑战模式不应允许替换敌方");
             Press(prepare.GetNode<Button>("%StartButton"));
             await Scene<LoadingUi>();
             var arena = await Scene<TrainingArena>();

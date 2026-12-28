@@ -233,7 +233,7 @@ anchors_preset = 2
 anchor_top = 1.0
 anchor_bottom = 1.0
 offset_left = 18
-offset_top = -282
+offset_top = -320
 offset_right = 352
 offset_bottom = -20
 grow_vertical = 0
@@ -417,7 +417,7 @@ layout_mode = 2
 size_flags_horizontal = 2
 size_flags_vertical = 4
 theme_override_colors/font_color = Color(1, 0.97, 0.9, 1)
-text = "当前步骤：从英雄卡包选择英雄部署"
+text = "从左侧拖出一名英雄，或点选英雄后选择空位"
 horizontal_alignment = 0
 vertical_alignment = 1
 mouse_filter = 2
@@ -509,18 +509,18 @@ theme_override_constants/separation = 12
 [node name="DummyMode" type="CheckButton" parent="SettingsDialog/Settings" unique_id=632230516]
 unique_name_in_owner = true
 layout_mode = 2
-text = "稻草人模式：敌方停止部署、攻击和使用锦囊"
+text = "稻草人模式　敌方停止行动"
 
 [node name="TestMode" type="CheckButton" parent="SettingsDialog/Settings" unique_id=1124862248]
 unique_name_in_owner = true
 layout_mode = 2
-text = "测试模式：允许修改运行时数值"
+text = "测试模式　允许调整本场数值"
 
 [node name="OpenTestEditor" type="Button" parent="SettingsDialog/Settings" unique_id=1157785195]
 unique_name_in_owner = true
 layout_mode = 2
 disabled = true
-text = "打开测试数据编辑器"
+text = "调整本场数值"
 
 [node name="ReducedCardMotion" type="CheckButton" parent="SettingsDialog/Settings" unique_id=883796941]
 unique_name_in_owner = true
@@ -531,7 +531,7 @@ tooltip_text = "保留卡面、数值和状态提示，关闭翻牌、攻击轨�
 [node name="ReloadLuaButton" type="Button" parent="SettingsDialog/Settings" unique_id=1227092652]
 unique_name_in_owner = true
 layout_mode = 2
-text = "重新加载并校验全部卡牌脚本"
+text = "重载并检查卡牌脚本"
 
 [node name="ResetButton" type="Button" parent="SettingsDialog/Settings" unique_id=656562088]
 unique_name_in_owner = true

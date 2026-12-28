@@ -21,12 +21,30 @@ public partial class TrainingArenaSmoke : Node
 		var catalog = CardCatalog.Load(); var selectedIds = catalog.Where(card => card.card_kind == CardDefinition.CardKind.Active).Take(10).Concat(catalog.Where(card => card.card_kind == CardDefinition.CardKind.Passive).Take(5)).Select(card => card.id.ToString()).ToList();
 		GameSaveManager.SelectedDeckIds.Clear(); GameSaveManager.SelectedDeckIds.AddRange(selectedIds);
 		var prepare = GD.Load<PackedScene>("res://scenes/prepare_ui.tscn").Instantiate<PrepareUi>(); AddChild(prepare); await Frame(); await Frame();
-		Check(prepare.GetNode<Label>("%DeckCount").Text.Contains("主动锦囊") && prepare.GetNode<Label>("%DeckCount").Text.Contains("主动 10/10") && prepare.GetNode<Label>("%DeckCount").Text.Contains("被动 5/5"), "备战页没有显示类别及10主动/5被动计数"); Check(prepare.GetNode<GridContainer>("%CardGrid").GetChildCount() == CardCatalog.ExpectedActiveCount, "主动锦囊页没有一次加载全部真实卡牌"); Check(prepare.GetNode<ScrollContainer>("%CardScroll").VerticalScrollMode == ScrollContainer.ScrollMode.Auto, "卡牌分类内部没有启用滚轮纵向滚动"); prepare.GetNode<Button>("%PrevButton").EmitSignal(Button.SignalName.Pressed); await Frame(); await Frame(); Check(prepare.GetNode<Label>("%DeckCount").Text.Contains("英雄卡") && prepare.GetNode<GridContainer>("%CardGrid").GetChildCount() == 4, "没有切换到4张英雄卡"); prepare.GetNode<Button>("%NextButton").EmitSignal(Button.SignalName.Pressed); await Frame(); await Frame(); Check(prepare.GetNode<Label>("%DeckCount").Text.Contains("被动锦囊") && prepare.GetNode<GridContainer>("%CardGrid").GetChildCount() == CardCatalog.ExpectedPassiveCount, "没有加载全部被动锦囊"); prepare.QueueFree(); await Frame();
+        var count = prepare.GetNode<Label>("%DeckCount");
+        var grid = prepare.GetNode<GridContainer>("%CardGrid");
+        Check(count.Text.Contains("主动锦囊") && count.Text.Contains("主动 10/10") && count.Text.Contains("被动 5/5"), "备战页没有显示类别及10主动/5被动计数");
+        Check(grid.GetChildCount() == CardCatalog.ExpectedActiveCount, "主动锦囊页没有一次加载全部真实卡牌");
+        Check(prepare.GetNode<ScrollContainer>("%CardScroll").VerticalScrollMode == ScrollContainer.ScrollMode.Auto, "卡牌分类内部没有启用滚轮纵向滚动");
+        prepare.GetNode<Button>("%PrevButton").EmitSignal(Button.SignalName.Pressed);
+        await Frame(); await Frame();
+        Check(count.Text.Contains("英雄卡") && grid.GetChildCount() == 8 &&
+            grid.GetChildren().OfType<Button>().Count(button => button.ButtonPressed) == 4, "英雄卡应展示八名候选和当前四名出战英雄");
+        prepare.GetNode<Button>("%NextButton").EmitSignal(Button.SignalName.Pressed);
+        await Frame(); await Frame();
+        Check(count.Text.Contains("被动锦囊") && grid.GetChildCount() == CardCatalog.ExpectedPassiveCount, "没有加载全部被动锦囊");
+        prepare.QueueFree(); await Frame();
 		var levelSelect = GD.Load<PackedScene>("res://scenes/level_select.tscn").Instantiate<LevelSelect>(); AddChild(levelSelect); await Frame(); Check(levelSelect.GetNode<Button>("%Save1Save").Text == "读取" && levelSelect.GetNode<ConfirmationDialog>("%DeleteConfirm") != null, "存档槽没有改为读取/删除及二次确认"); levelSelect.QueueFree(); await Frame();
         
         var arena = GD.Load<PackedScene>("res://scenes/training_arena.tscn").Instantiate<TrainingArena>(); AddChild(arena); await Frame(); await Frame();
-        Check(arena.content.heroes.Count == 4, "必须加载4张英雄资源"); Check(arena.content.heroes[1].character_number == 2, "刺客编号必须为2");
-        var vanguard = arena.content.heroes[0]; Check(vanguard.display_name == "荆铁" && vanguard.max_hp == 150 && vanguard.attack == 10, "荆铁名称或基础数值错误"); Check(vanguard.skill_1_text.Contains("全体友方") && vanguard.skill_1_text.Contains("2回合") && vanguard.skill_cooldown == 5, "荆铁嘲讽描述或冷却错误");
+        Check(arena.content.heroes.Select(hero => hero.character_number).SequenceEqual(Enumerable.Range(1, 8)) &&
+            arena.content.heroes.All(hero => hero.id.ToString() == $"hero_role_{hero.character_number}"), "英雄库必须按编号收录八人");
+        var opening = arena.CaptureSave();
+        Check(opening.PlayerHeroBagIds.SequenceEqual(["hero_role_1", "hero_role_2", "hero_role_3", "hero_role_4"])
+            && opening.EnemyHeroBagIds.SequenceEqual(opening.PlayerHeroBagIds), "普通训练默认应镜像原四人");
+        var vanguard = arena.content.heroes[0];
+        Check(vanguard.display_name == "荆铁" && vanguard.max_hp == 150 && vanguard.attack == 10, "荆铁名称或基础数值错误");
+        Check(vanguard.skill_1_text.Contains("全体友方") && vanguard.skill_1_text.Contains("2回合") && vanguard.skill_cooldown == 4, "荆铁嘲讽描述或冷却错误");
         CheckBattlePortraits(arena.content);
         arena.GetNode<CheckButton>("%TestMode").ButtonPressed = true;
         arena.GetNode<Button>("%OpenTestEditor").EmitSignal(Button.SignalName.Pressed);
@@ -35,6 +53,7 @@ public partial class TrainingArenaSmoke : Node
         arena.GetNode<OptionButton>("%Category").EmitSignal(OptionButton.SignalName.ItemSelected, 2);
         await Frame();
         var heroTargets = arena.GetNode<OptionButton>("%Target");
+        Check(heroTargets.ItemCount == 8, "训练编辑器应能检查全部英雄");
         string[] identities = ["1 · 荆铁 · 先锋", "2 · 椿偶 · 刺客", "3 · 影翎 · 斥候", "4 · 神无月 · 祭司"];
         for (int i = 0; i < identities.Length; ++i)
             Check(heroTargets.GetItemText(i) == identities[i], $"英雄编号、名称或职业与立绘不符 {identities[i]}");
@@ -162,6 +181,7 @@ public partial class TrainingArenaSmoke : Node
         Check(restoredRabbit!.Alive && bystander.Hp == beforeExplosion, "兔子应等待三个完整轮次");
         restoredBattle.AdvanceTurn();
         Check(!restoredRabbit.Alive && bystander.Hp == Math.Max(0, beforeExplosion - 25), "读档后兔子应按原定时间自爆");
+        CheckGuardArmor(restored, restoredBattle);
         restored.QueueFree(); await Frame();
 
         StoryRun.RestoreBattle(2, 3);
@@ -198,52 +218,102 @@ public partial class TrainingArenaSmoke : Node
         slot.Size = new Vector2(384, row.Size.Y);
         foreach (var hero in content.heroes)
         {
-            var prefix = $"res://assets/art/heroes/{hero.id}/{hero.id}_";
-            CheckPortrait(hero.idle_artwork, prefix + "idle.png");
-            CheckPortrait(hero.attack_artwork, prefix + "attack.png");
-            CheckPortrait(hero.skill_artwork, prefix + "skill.png");
-            CheckPortrait(hero.hit_artwork, prefix + "hit.png");
-            CheckPortrait(hero.defeated_artwork, prefix + "defeated.png");
-            Check(hero.artwork == hero.idle_artwork, $"{hero.id} 的预览立绘与待机姿态不一致");
+            var path = $"res://assets/art/heroes/{hero.id}/{hero.id}_portrait_keyed.png";
+            Check(hero.artwork is { } art && art.ResourcePath == path && art == hero.battle_portrait &&
+                art.GetWidth() >= 512 && art.GetHeight() >= 1024, $"{hero.id} 的出战和图鉴立绘不一致或尺寸异常");
             var unit = new UnitState { Definition = hero, Hp = 1, MaxHp = 1 };
             slot.Position = Vector2.Zero;
             slot.SetUnit(unit);
-            CheckSlotPortrait(slot, prefix + "portrait_gemini.png", flipped: true, closeup: true);
+            CheckSlotPortrait(slot, path, flipped: true, hero);
             slot.Position = Vector2.Right * (row.Size.X - slot.Size.X);
             slot.Refresh();
-            CheckSlotPortrait(slot, prefix + "portrait_gemini.png", flipped: false, closeup: true);
+            CheckSlotPortrait(slot, path, flipped: false, hero);
             unit.Hp = 0;
             slot.Refresh();
-            CheckSlotPortrait(slot, prefix + "portrait_gemini.png", flipped: false, closeup: true);
-
-            var legacy = new HeroDefinition { idle_artwork = hero.idle_artwork, defeated_artwork = hero.defeated_artwork };
-            unit = new UnitState { Definition = legacy, Hp = 1, MaxHp = 1 };
-            slot.SetUnit(unit);
-            CheckSlotPortrait(slot, prefix + "idle.png", flipped: false);
-            unit.Hp = 0;
-            slot.Refresh();
-            CheckSlotPortrait(slot, prefix + "defeated.png", flipped: false);
+            CheckSlotPortrait(slot, path, flipped: false, hero);
         }
+        // 旧像素资源仍可在没有高清立绘时按存活状态切换。
+        var legacy = new HeroDefinition { idle_artwork = content.monsters[0].artwork, defeated_artwork = content.monsters[1].artwork };
+        var previous = new UnitState { Definition = legacy, Hp = 1, MaxHp = 1 };
+        slot.SetUnit(previous);
+        CheckSlotPortrait(slot, legacy.idle_artwork!.ResourcePath, flipped: false);
+        previous.Hp = 0;
+        slot.Refresh();
+        CheckSlotPortrait(slot, legacy.defeated_artwork!.ResourcePath, flipped: false);
         slot.SetUnit(null);
         Check(slot.GetNode<TextureRect>("%CharacterSprite") is { Visible: false, Texture: null }, "清空阵位后仍残留旧立绘");
         row.QueueFree();
 
         foreach (var path in StoryRun.Stages.SelectMany(stage => stage.Enemies).Distinct())
         {
-            var enemy = GD.Load<MonsterDefinition>(path);
+            var enemy = MonsterDefinition.ForPath(path);
+            Check(ReferenceEquals(enemy, MonsterDefinition.ForPath(path)), "关卡怪物定义应在预览、备战和战场间复用");
             CheckPortrait(enemy.artwork, $"res://assets/art/monsters/{enemy.id}_battle.png");
         }
     }
 
-    private static void CheckSlotPortrait(UnitSlot slot, string path, bool flipped, bool closeup = false)
+    private static void CheckGuardArmor(TrainingArena arena, BattleState battle)
+    {
+        var iron = arena.content.heroes.Single(h => h.id.ToString() == "hero_role_1");
+        var guard = new HeroCardInstance(iron).Deploy();
+        guard.MaxHp = 100;
+        foreach (var (hp, early, at13, at16, at21, at22) in new[]
+        {
+            (81, 0, 0, 0, 0, 0), (80, 20, 20, 20, 20, 20),
+            (60, 35, 35, 35, 35, 35), (40, 50, 49, 46, 41, 40)
+        })
+        {
+            guard.Hp = hp;
+            foreach (var (round, expected) in new[] { (1, early), (12, early), (13, at13), (16, at16), (21, at21), (22, at22), (99, at22) })
+                Check(DamageResolution.ModifyNormalDamage(guard, 100, round) == 100 - expected,
+                    $"荆铁 {hp}% 生命第 {round} 轮减伤应为 {expected}%");
+        }
+
+        // 从旧档直接恢复到后期，双方都没有单独保存护甲计数。
+        var save = arena.CaptureSave();
+        save.Turn = 21;
+        UnitSave IronSave() => new() { DefinitionId = iron.id.ToString(), Name = iron.display_name, Type = iron.TypeName(), Hp = 40, MaxHp = 100 };
+        save.PlayerSlots[0] = IronSave();
+        save.EnemySlots[0] = IronSave();
+        save.EnemySlots[0]!.RuntimeFlags.Add("arena_training_armor");
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        typeof(TrainingArena).GetMethod("RestoreSave", flags)!.Invoke(arena, [save]);
+        var own = arena.GetNode<HBoxContainer>("%AllyRow").GetChild<UnitSlot>(0).Unit!;
+        var enemy = arena.GetNode<HBoxContainer>("%EnemyRow").GetChild<UnitSlot>(0).Unit!;
+        Check(battle.Turn == 21 && BattleReadout.Unit(own, false, round: battle.Turn).Contains("护甲减伤 41%")
+            && BattleReadout.Unit(enemy, true, round: battle.Turn).Contains("护甲减伤 41%"), "读档后应显示双方当轮减伤");
+        Check(DamageResolution.ModifyNormalDamage(own, 100, 21) == 59 && DamageResolution.ModifyNormalDamage(enemy, 100, 21) == 59
+            && DamageResolution.ModifyNormalDamage(enemy, 100, 13) == 58,
+            "竞技护甲只取较低上限，不应二次乘算");
+        battle.AdvanceTurn();
+        var newcomer = new HeroCardInstance(iron, "ai").Deploy();
+        newcomer.Hp = 40;
+        Check(DamageResolution.ModifyNormalDamage(enemy, 100, battle.Turn) == 60
+            && DamageResolution.ModifyNormalDamage(newcomer, 100, battle.Turn) == 60, "第22轮竞技护甲和新部署荆铁均应减伤40%");
+        own.ShieldPoints = 5;
+        own.DamageTakenMultiplier = 1.2f;
+        var preview = typeof(TrainingArena).GetMethod("DamageChange", flags)!.Invoke(arena, [own, 25, "NORMAL"]);
+        Check((string?)preview == "生命 40 → 28" && own.Hp == 40 && own.ShieldPoints == 5, "预览应按实际轮次计算，不消耗护盾");
+        var hit = new CardInstance(arena.content.cards.First(c => c.handler_key == "DEAL_DAMAGE"), "ai");
+        var api = new CardApi(new CardExecutionContext { State = battle, OwnerDeck = battle.EnemyDeck, OpponentDeck = battle.PlayerDeck,
+            Card = hit, Target = own, Log = _ => { } });
+        Check(api.DamageTarget(25) == 12 && own.Hp == 28 && own.ShieldPoints == 0, "普通伤害应先减伤再扣盾，最后结算易伤");
+        own.ShieldPoints = 20;
+        Check(api.DealDamage(own, 10, "TRUE") == 10 && own.ShieldPoints == 20, "真伤应绕过荆铁护甲、护盾和普通易伤");
+    }
+
+    private static void CheckSlotPortrait(UnitSlot slot, string path, bool flipped, HeroDefinition? hero = null)
     {
         var sprite = slot.GetNode<TextureRect>("%CharacterSprite");
-        if (closeup)
+        if (hero != null)
         {
-            var expected = path.Contains("hero_role_3") ? new Vector2(2496, 1664) : new Vector2(2048, 2048);
+            var expected = hero.battle_portrait!.GetSize();
+            var eye = sprite.Position + sprite.Size * new Vector2(flipped ? 1 - hero.portrait_center_x : hero.portrait_center_x, hero.portrait_eye_y);
             Check(sprite.Texture?.ResourcePath == path && sprite.Texture.GetSize() == expected
                 && Mathf.Abs(sprite.Size.X - sprite.Size.Y * expected.Aspect()) <= 1.5f
-                && sprite.Size.Y > slot.Size.Y && sprite.Size.Y < slot.Size.Y * 1.7f, $"战场半身像或取景尺寸错误：{path}");
+                && sprite.Size.Y > slot.Size.Y && sprite.Size.Y < slot.Size.Y * 4f
+                && eye.X > slot.Size.X * .15f && eye.X < slot.Size.X * .85f
+                && eye.Y > slot.Size.Y * .08f && eye.Y < slot.Size.Y * .58f, $"战场立绘或眼位取景错误：{path}，眼位 {eye}");
         }
         else CheckPortrait(sprite.Texture, path);
         Check(sprite.Visible && sprite.FlipH == flipped && sprite.TextureFilter == CanvasItem.TextureFilterEnum.Nearest &&

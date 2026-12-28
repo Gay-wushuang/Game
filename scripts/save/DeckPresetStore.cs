@@ -8,6 +8,7 @@ public sealed class DeckPreset
     public string Id { get; set; } = "";
     public string Name { get; set; } = "";
     public List<string> CardIds { get; set; } = [];
+    public List<string> HeroIds { get; set; } = [];
     public DateTimeOffset UpdatedAt { get; set; }
 }
 
@@ -25,11 +26,15 @@ public static class DeckPresetStore
 
     internal static DeckPreset? EditingPreset { get; set; }
 
-    public static DeckPreset Starter(IEnumerable<CardDefinition> cards) => new()
+    internal static List<string> StarterCards(IEnumerable<CardDefinition> cards) =>
+        cards.Where(card => StarterCodes.Contains(card.design_code)).Select(card => card.id.ToString()).ToList();
+
+    public static DeckPreset Starter(IEnumerable<CardDefinition> cards, ICollection<string>? heroIds = null) => new()
     {
         Id = StarterId,
         Name = "学院初始卡组",
-        CardIds = cards.Where(card => StarterCodes.Contains(card.design_code)).Select(card => card.id.ToString()).ToList(),
+        CardIds = StarterCards(cards),
+        HeroIds = TrainingContent.Catalog().TeamIds(heroIds),
     };
 
     public static bool IsValid(IEnumerable<CardDefinition> cards, ICollection<string> ids)
@@ -40,7 +45,11 @@ public static class DeckPresetStore
             selected.Count(card => card.card_kind == CardDefinition.CardKind.Passive) == PassiveCount;
     }
 
-    public static List<DeckPreset> All(IEnumerable<CardDefinition> cards) => [Starter(cards), ..Read().Presets];
+    public static List<DeckPreset> All(IEnumerable<CardDefinition> cards)
+    {
+        var saved = Read();
+        return [Starter(cards, saved.StarterHeroIds), ..saved.Presets];
+    }
     internal static IEnumerable<string> LegacyCardIds() => Read().Presets.SelectMany(deck => deck.CardIds);
 
     public static bool IsPlayable(IEnumerable<CardDefinition> cards, ICollection<string> ids)
@@ -52,13 +61,25 @@ public static class DeckPresetStore
     public static DeckPreset Active(IEnumerable<CardDefinition> cards)
     {
         var saved = Read();
-        return saved.Presets.FirstOrDefault(deck => deck.Id == saved.ActiveId && IsPlayable(cards, deck.CardIds)) ?? Starter(cards);
+        return saved.Presets.FirstOrDefault(deck => deck.Id == saved.ActiveId && IsPlayable(cards, deck.CardIds))
+            ?? Starter(cards, saved.StarterHeroIds);
     }
 
-    public static bool Use(string id, IEnumerable<CardDefinition> cards)
+    public static bool Use(string id, IEnumerable<CardDefinition> cards, ICollection<string>? heroIds = null)
     {
         if (!TryRead(out var saved)) return false;
-        if (id != StarterId && !saved.Presets.Any(deck => deck.Id == id && IsPlayable(cards, deck.CardIds))) return false;
+        var deck = saved.Presets.FirstOrDefault(preset => preset.Id == id);
+        if (id != StarterId && (deck == null || !IsPlayable(cards, deck.CardIds))) return false;
+        if (heroIds != null)
+        {
+            if (!TrainingContent.Catalog().IsValidTeam(heroIds)) return false;
+            if (id == StarterId) saved.StarterHeroIds = [..heroIds];
+            else if (deck != null && !deck.HeroIds.SequenceEqual(heroIds))
+            {
+                deck.HeroIds = [..heroIds];
+                deck.UpdatedAt = DateTimeOffset.Now;
+            }
+        }
         saved.ActiveId = id;
         return Write(saved);
     }
@@ -66,7 +87,8 @@ public static class DeckPresetStore
     public static bool Save(DeckPreset preset, IEnumerable<CardDefinition> cards)
     {
         var name = preset.Name.Trim();
-        if (name.Length is < 1 or > 20 || !IsPlayable(cards, preset.CardIds) || preset.Id == StarterId) return false;
+        if (name.Length is < 1 or > 20 || !IsPlayable(cards, preset.CardIds) || preset.Id == StarterId ||
+            !TrainingContent.Catalog().IsValidTeam(preset.HeroIds)) return false;
         if (!TryRead(out var saved)) return false;
         var index = saved.Presets.FindIndex(deck => deck.Id == preset.Id);
         if (index < 0 && saved.Presets.Count >= MaxCustomPresets) return false;
@@ -75,6 +97,7 @@ public static class DeckPresetStore
             Id = index < 0 ? Guid.NewGuid().ToString("N") : preset.Id,
             Name = name,
             CardIds = [..preset.CardIds],
+            HeroIds = [..preset.HeroIds],
             UpdatedAt = DateTimeOffset.Now,
         };
         if (index < 0) saved.Presets.Add(copy);
@@ -102,6 +125,9 @@ public static class DeckPresetStore
         if (data?.Presets == null || data.Presets.Any(preset =>
                 preset?.Name == null || preset.CardIds == null || string.IsNullOrWhiteSpace(preset.Id)))
             return false;
+        var catalog = TrainingContent.Catalog();
+        foreach (var preset in data.Presets)
+            if (!catalog.IsValidTeam(preset.HeroIds)) preset.HeroIds = catalog.TeamIds();
         saved = data;
         return true;
     }
@@ -110,6 +136,7 @@ public static class DeckPresetStore
     private sealed class SavedDecks
     {
         public string ActiveId { get; set; } = StarterId;
+        public List<string> StarterHeroIds { get; set; } = [];
         public List<DeckPreset> Presets { get; set; } = [];
     }
 }

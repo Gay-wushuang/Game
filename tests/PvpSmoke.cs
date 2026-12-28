@@ -173,7 +173,8 @@ public partial class PvpSmoke : Node
     {
         var cards = CardCatalog.Load();
         var definitions = cards.ToDictionary(card => card.id.ToString());
-        using var match = new PvpMatch(GD.Load<TrainingContent>("res://data/training_content.tres").heroes, cards, 581);
+        using var match = new PvpMatch(TrainingContent.Catalog().StarterHeroes, cards, 581);
+        Check(match.Heroes.Select(hero => hero.character_number).SequenceEqual([1, 2, 3, 4]), "切磋应保留原四人英雄池");
         var signature = PvpMatch.CompatibilitySignature(match.Heroes, cards);
         using var host = new PvpConnection(signature);
         using var guest = new PvpConnection(signature);

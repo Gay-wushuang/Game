@@ -93,6 +93,14 @@ public partial class BattleUiScreenshotCapture : Node
                 card.EmitSignal(Button.SignalName.Pressed);
                 card.EmitSignal(Button.SignalName.Pressed);
                 await ToSignal(GetTree().CreateTimer(.28), SceneTreeTimer.SignalName.Timeout);
+                var choice = arena.GetChildren().OfType<AcceptDialog>().Single(w => w.Visible);
+                if (arguments.Contains("--pick"))
+                {
+                    var choices = choice.FindChildren("*", "ItemList", true, false).OfType<ItemList>().Single();
+                    choices.Select(0, false);
+                    choices.EmitSignal(ItemList.SignalName.MultiSelected, 0, true);
+                }
+                if (choice.Size.Y > 530) throw new InvalidOperationException("三张候选牌不应把弹窗撑到手牌区");
             }
             if (arguments.Contains("--target-card"))
             {
@@ -120,6 +128,16 @@ public partial class BattleUiScreenshotCapture : Node
                 await ToSignal(GetTree().CreateTimer(.32), SceneTreeTimer.SignalName.Timeout);
             }
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            foreach (var (flag, node) in new[] { ("--log", "%LogButton"), ("--pile", "%CatalogButton"), ("--empty-pile", "%DiscardPile") })
+                if (arguments.Contains(flag)) arena.GetNode<Button>(node).EmitSignal(Button.SignalName.Pressed);
+            if (arguments.Contains("--rules"))
+                arena.FindChildren("ToggleCardRules", "Button", true, false).OfType<Button>().Single().EmitSignal(Button.SignalName.Pressed);
+            if (arguments.Contains("--skills"))
+            {
+                var caster = arena.GetNode<HBoxContainer>("%AllyRow").GetChild<UnitSlot>(3);
+                caster.EmitSignal(UnitSlot.SignalName.SkillRequested, caster);
+            }
+            await ToSignal(GetTree().CreateTimer(.14), SceneTreeTimer.SignalName.Timeout);
             await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
             using var image = viewport.GetTexture().GetImage();
             if (outputSize != viewport.Size) image.Resize(outputSize.X, outputSize.Y, Image.Interpolation.Nearest);

@@ -1,30 +1,25 @@
-[gd_resource type="Resource" script_class="HeroDefinition" load_steps=8 format=3]
+[gd_resource type="Resource" script_class="HeroDefinition" load_steps=3 format=3]
 [ext_resource type="Script" path="res://scripts/data/HeroDefinition.cs" id="1"]
-[ext_resource type="Texture2D" path="res://assets/art/heroes/hero_role_2/hero_role_2_idle.png" id="2_idle"]
-[ext_resource type="Texture2D" path="res://assets/art/heroes/hero_role_2/hero_role_2_attack.png" id="3_attack"]
-[ext_resource type="Texture2D" path="res://assets/art/heroes/hero_role_2/hero_role_2_skill.png" id="4_skill"]
-[ext_resource type="Texture2D" path="res://assets/art/heroes/hero_role_2/hero_role_2_hit.png" id="5_hit"]
-[ext_resource type="Texture2D" path="res://assets/art/heroes/hero_role_2/hero_role_2_defeated.png" id="6_defeated"]
-[ext_resource type="Texture2D" path="res://assets/art/heroes/hero_role_2/hero_role_2_portrait_gemini.png" id="7_portrait"]
+[ext_resource type="Texture2D" path="res://assets/art/heroes/hero_role_2/hero_role_2_portrait_keyed.png" id="2_portrait"]
 [resource]
 script = ExtResource("1")
-artwork = ExtResource("2_idle")
-battle_portrait = ExtResource("7_portrait")
-portrait_center_x = 0.475
-portrait_eye_y = 0.223
-portrait_zoom = 1.04
+artwork = ExtResource("2_portrait")
+battle_portrait = ExtResource("2_portrait")
+portrait_center_x = 0.469
+portrait_eye_y = 0.212
+portrait_zoom = 1.0
 portrait_bleed_top = true
-idle_artwork = ExtResource("2_idle")
-attack_artwork = ExtResource("3_attack")
-skill_artwork = ExtResource("4_skill")
-hit_artwork = ExtResource("5_hit")
-defeated_artwork = ExtResource("6_defeated")
+idle_artwork = ExtResource("2_portrait")
+attack_artwork = ExtResource("2_portrait")
+skill_artwork = ExtResource("2_portrait")
+hit_artwork = ExtResource("2_portrait")
+defeated_artwork = ExtResource("2_portrait")
 id = &"hero_role_2"
 display_name = "椿偶"
 description = "主动攻击与反击能力突出的刺客。"
 tags = PackedStringArray("刺客", "爆发", "反击")
 designer_notes = "依据 docs/角色2.md，采用修订HP 70。"
-custom_fields = {"active_attack_bonus": 5, "skill_attack_bonus": 10, "skill_damage_taken": 0.4, "skill_duration": 2, "leader_counter_attack": 5, "leader_duration": 6}
+custom_fields = {"active_attack_bonus": 5, "skill_attack_bonus": 8, "skill_damage_taken": 0.4, "skill_duration": 2, "leader_counter_attack": 3, "leader_duration": 6}
 character_number = 2
 hero_type = 1
 initial_star = 0
@@ -32,9 +27,14 @@ max_hp = 70
 attack = 20
 innate_ability = &"active_assault"
 skill_ids = PackedStringArray("blood_price")
-passive_text = "本回合主动攻击时攻击+5。"
-skill_1_text = "血价：攻击+10持续2回合，受伤额外+40%，冷却5回合。"
-leader_bonus_text = "友方反击攻击+5，持续6回合。"
-star_attack_choices = PackedInt32Array(25, 0, 0, 25, 0, 80)
-star_hp_choices = PackedInt32Array(25, 0, 0, 25, 0, 80)
+skill_names = PackedStringArray("血价")
+skill_costs = PackedInt32Array(0)
+skill_cooldown = 4
+public_skill_status = "血价"
+passive_text = "主动普攻时攻击力 +5。"
+skill_1_text = "血价持续2回合，普攻时攻击力 +8，受到的反伤 +40%。"
+skill_1_at_five = "血价持续2回合，普攻时攻击力 +8，受到的反伤 +20%。"
+leader_bonus_text = "前6轮，友方反伤+3。"
+star_attack_choices = PackedInt32Array(8, 0, 0, 12, 0, 32)
+star_hp_choices = PackedInt32Array(20, 0, 0, 25, 0, 40)
 star_progression_text = "2星对半血目标攻击+5；3星逆克制反伤-25%；5星代价降至20%；6星无职业。"

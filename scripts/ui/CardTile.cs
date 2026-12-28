@@ -11,7 +11,7 @@ public partial class CardTile : Button
     public static string CostText(CardInstance card) => UsesVariableCost(card) ? "X" : card.CurrentCost().ToString();
     public bool FaceDown => _faceDown;
     private bool _faceDown;
-    private bool _visualHovered, _visualSelected, _lastDisabled;
+    private bool _visualHovered, _visualSelected, _lastDisabled, _lastFocus;
     private int? _battleCost;
     private string? _battleCostText;
     private string _previewTarget = "", _previewResult = "";
@@ -54,7 +54,7 @@ public partial class CardTile : Button
     }
     public static TextureRect CreateBackTexture() => new()
     {
-        Texture = GD.Load<Texture2D>("res://assets/art/cards/templates/card_back_common.png"),
+        Texture = CardVisual.LoadArt("res://assets/art/cards/templates/card_back_common.png"),
         ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
         StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
         TextureFilter = TextureFilterEnum.Nearest,
@@ -63,10 +63,16 @@ public partial class CardTile : Button
 
     public override void _Ready()
     {
+        // The native focus style would be underneath the opaque poster.
+        AddThemeStyleboxOverride("focus", new StyleBoxEmpty());
         Pressed += () => { if (!_faceDown) CardChosen?.Invoke(Card); };
         GuiInput += input =>
         {
-            if (input is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Right })
+            // 冷却牌保留禁用外观和拖拽拦截，只允许左键阅读详情。
+            if (input is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left }
+                && !_faceDown && Disabled && Card is { CanPlay: false })
+                CardChosen?.Invoke(Card);
+            else if (input is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Right })
                 RequestDetail();
         };
         MouseEntered += () => { _visualHovered = true; UpdateVisualState(); };
@@ -74,14 +80,16 @@ public partial class CardTile : Button
     }
     public override void _Process(double delta)
     {
-        if (_lastDisabled != Disabled) UpdateVisualState();
+        if (_lastDisabled != Disabled || _lastFocus != HasFocus(true)) UpdateVisualState();
     }
     public void SetSelectedVisual(bool selected) { _visualSelected = selected; UpdateVisualState(); }
     private void UpdateVisualState()
     {
         _lastDisabled = Disabled;
-        foreach (var child in GetChildren())
-            if (child is CardVisual visual) visual.SetVisualState(_visualHovered, _visualSelected, Disabled);
+        _lastFocus = IsInsideTree() && HasFocus(true);
+        if (GetChildCount() == 0 || GetChild(0) is not CardVisual visual) return;
+        visual.SetVisualState(_visualHovered, _visualSelected, Disabled);
+        visual.SetKeyboardFocus(_lastFocus);
     }
     public void RequestDetail() { if (!_faceDown) DetailRequested?.Invoke(Card); }
     // 折扣只影响本次战斗的显示，不改卡牌实例或图鉴的基础费用。
@@ -129,7 +137,7 @@ public partial class CardTile : Button
         if (_faceDown || Card == null) return;
         if (!Card.CanPlay)
         {
-            TooltipText = $"冷却剩余 {Card.CooldownRemaining} 回合，暂时不能打出";
+            TooltipText = $"冷却剩余 {Card.CooldownRemaining} 回合，左键查看详情";
             return;
         }
         var cost = _battleCostText ?? CostText(Card);
@@ -144,12 +152,15 @@ public partial class CardTile : Button
             (_previewResult.Length == 0 ? "" : $"\n{_previewResult}");
     }
 
+    // 复用入场和重排共用的卡面资源，避免释放上一张牌时重新加载同一路径。
+    private static readonly System.Collections.Generic.Dictionary<string, PackedScene> TileScenes = new();
     private CardVisual CreateVisual()
     {
         var fileName = CardVisual.ArtKey(Card.Definition);
         var path = $"res://scenes/ui/cards/cards/{fileName}.tscn";
         if (!ResourceLoader.Exists(path, "PackedScene")) path = "res://scenes/components/card_visual.tscn";
-        var visual = GD.Load<PackedScene>(path).Instantiate<CardVisual>();
+        if (!TileScenes.TryGetValue(path, out var scene)) TileScenes[path] = scene = GD.Load<PackedScene>(path);
+        var visual = scene.Instantiate<CardVisual>();
         visual.Bind(Card);
         if (_battleCostText != null) visual.SetBoundCost(_battleCostText);
         return visual;

@@ -5,12 +5,18 @@ using static BattleDecoration;
 public partial class BattleBanner : Control
 {
     private Font _display = null!;
+    private Texture2D? _sword;
     private string _location = "", _round = "";
     private bool _enemyPhase;
 
     public static BattleBanner Attach(Label title)
     {
-        var banner = new BattleBanner { Name = "BattleBanner", MouseFilter = MouseFilterEnum.Ignore };
+        var banner = new BattleBanner
+        {
+            Name = "BattleBanner", MouseFilter = MouseFilterEnum.Ignore,
+            TextureFilter = TextureFilterEnum.Nearest,
+            _sword = BattleGlyph.Create("attack", AcademyStyle.HudIcon)
+        };
         title.SelfModulate = Colors.Transparent;
         title.AddChild(banner);
         banner.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
@@ -59,10 +65,10 @@ public partial class BattleBanner : Control
         DrawColoredPolygon([new(4,56),new(194,52),new(172,76),new(196,69),
             new(158,97),new(-12,100)], Ink);
         DrawColoredPolygon([new(8,57),new(177,54),new(163,92),new(-4,95)], color);
+        DrawColoredPolygon([new(-3,92),new(166,85),new(163,92),new(-4,95)], new Color(Ink,.15f));
         DrawColoredPolygon([new(-1,57),new(4,57),new(-8,95),new(-13,95)], color);
         DrawColoredPolygon([new(166,84),new(199,58),new(187,76)], color);
-        DrawColoredPolygon([new(19,84),new(27,75),new(25,72),new(29,73),new(44,61),
-            new(42,67),new(32,77),new(33,82),new(29,79)], Ink);
+        if (_sword != null) DrawTexture(_sword, new(19,63), Ink);
         Print(_enemyPhase ? "敌方回合" : "我方回合", 44, 83, 110, 21, Ink);
     }
 }

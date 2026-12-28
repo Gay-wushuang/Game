@@ -26,9 +26,30 @@ public partial class HeroDefinition : ContentDefinition
     [Export(PropertyHint.Range, "1,999,1")] public int exp_to_star { get; set; } = 6;
     [Export] public StringName innate_ability { get; set; } = new();
     [Export] public string[] skill_ids { get; set; } = [];
+    [Export] public string[] skill_names { get; set; } = [];
+    [Export] public int[] skill_costs { get; set; } = [];
+    [Export] public int[] skill_cooldowns { get; set; } = [];
+    [Export] public int[] skill_enemy_targets { get; set; } = [];
+    // 只有显式命名的持续效果能在对手画格中出现。技能说明与冷却仅己方可见。
+    [Export] public string public_skill_status { get; set; } = "";
     [Export(PropertyHint.MultilineText)] public string passive_text { get; set; } = "";
     [Export(PropertyHint.MultilineText)] public string skill_1_text { get; set; } = "";
     [Export(PropertyHint.MultilineText)] public string skill_2_text { get; set; } = "";
+    [Export(PropertyHint.MultilineText)] public string skill_1_at_five { get; set; } = "";
+    [Export(PropertyHint.MultilineText)] public string passive_at_five { get; set; } = "";
+
+    public string FirstSkillAt(int star) => star >= 5 && skill_1_at_five.Length > 0 ? skill_1_at_five : skill_1_text;
+    public string PassiveAt(int star) => star >= 5 && passive_at_five.Length > 0 ? passive_at_five : passive_text;
+    public string SkillName(int skill) => (uint)skill < skill_names.Length ? skill_names[skill] : $"技能 {skill + 1}";
+    public int SkillCost(int skill) => (uint)skill < skill_costs.Length ? System.Math.Max(0, skill_costs[skill]) : 0;
+    public bool NeedsEnemy(int skill) => (uint)skill < skill_enemy_targets.Length && skill_enemy_targets[skill] != 0;
+    public string SkillText(int skill, int star) => skill == 0 ? FirstSkillAt(star) : skill_2_text;
+    public int CooldownAt(int star, bool priestLeader, int skill = 0)
+    {
+        int start = (uint)skill < skill_cooldowns.Length ? skill_cooldowns[skill] : skill_cooldown;
+        int bonus = star >= 2 && character_number is 4 or 7 or 8 ? 1 : 0;
+        return System.Math.Max(2, start - bonus - (priestLeader ? 1 : 0));
+    }
     [Export(PropertyHint.MultilineText)] public string leader_bonus_text { get; set; } = "";
     [Export(PropertyHint.Range, "0,20,1")] public int skill_cooldown { get; set; } = 5;
     [Export] public int[] star_attack_choices { get; set; } = [0, 0, 0, 0, 0, 0];

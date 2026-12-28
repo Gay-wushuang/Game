@@ -1,0 +1,45 @@
+[gd_resource type="Resource" script_class="BattleFeedbackProfile" load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/BattleFeedbackProfile.cs" id="1_style"]
+
+[sub_resource type="Curve" id="Curve_enter"]
+_data = [Vector2(0, 0), 0.0, 0.0, 0, 0, Vector2(1, 1), 0.0, 0.0, 0, 0]
+point_count = 2
+
+[sub_resource type="Curve" id="Curve_spread"]
+_data = [Vector2(0, 0), 0.0, 3.0, 0, 0, Vector2(1, 1), 0.0, 0.0, 0, 0]
+point_count = 2
+
+[resource]
+script = ExtResource("1_style")
+lifetime = 1.04
+burst_seconds = 0.48
+strike_seconds = 0.34
+response_flip_seconds = 0.2
+response_scale = 0.44
+max_notices = 3
+arrival_curve = SubResource("Curve_enter")
+spread_curve = SubResource("Curve_spread")
+strike_curve = SubResource("Curve_enter")
+play_travel = 0.21
+play_rotation = 0.17
+max_marks = 3
+mark_font_size = 18
+show_marks = true
+styles = {
+"kind:Damage": {"priority": 30},
+"kind:Defeat": {"priority": 50},
+"kind:Revive": {"priority": 45},
+"kind:Cancel": {"priority": 35},
+"kind:Shield": {"accent": Color(0.557, 0.847, 1, 1), "priority": 10},
+"kind:Energy": {"burst_seconds": 0.0, "scale": 0.94, "priority": -10},
+"event:card_play": {"duration": 0.47},
+"event:response": {"duration": 1.04, "travel": Vector2(0, 0)},
+"event:vulnerability": {"accent": Color(1, 0.627, 0.688, 1)},
+"rule:TRUE_DAMAGE:Damage": {"accent": Color(1, 0.75, 0.43, 1), "burst": "Cancel", "scale": 1.05},
+"card:TA-015:Damage": {"duration": 1.12, "travel": Vector2(-24, 10)},
+"status:silence": {"priority": 50, "glyph": "Control"},
+"status:shield": {"priority": 40},
+"status:vulnerability": {"accent": Color(1, 0.627, 0.688, 1), "priority": 10},
+"status:flame_marks": {"accent": Color(1, 0.57, 0.33, 1), "label": "灼印 {value}层"}
+}

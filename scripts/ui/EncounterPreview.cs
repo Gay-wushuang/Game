@@ -9,7 +9,7 @@ internal static class EncounterPreview
         var row = Lineup(layout);
         foreach (var group in opponents.GroupBy(path => path))
         {
-            if (GD.Load<MonsterDefinition>(group.Key) is not { } enemy) continue;
+            if (MonsterDefinition.ForPath(group.Key) is not { } enemy) continue;
             AddUnit(row, enemy.artwork, $"{enemy.display_name} ×{group.Count()}", enemy.TypeName(), enemy.max_hp, enemy.attack);
         }
     }

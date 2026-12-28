@@ -70,8 +70,12 @@ public partial class CardPlayP0Smoke : Node
         await SelectBuffs();
         await SelectBooksAndTargets();
         await DynamicCosts();
+        await DiscountDrawAndFullHand();
+        await InspectRules();
+        await FinalDefenseTiming();
         viewport.QueueFree();
-        await Frame();
+        AudioManager.Instance.QueueFree();
+        await ToSignal(GetTree().CreateTimer(0.18, ignoreTimeScale: true), SceneTreeTimer.SignalName.Timeout);
     }
 
     private UnitSlot[] Slots(string row) => _arena.GetNode<Container>(row).GetChildren().OfType<UnitSlot>().ToArray();
@@ -587,6 +591,147 @@ public partial class CardPlayP0Smoke : Node
         Check(first.Hp == 84 && second.Hp == 92 && Player.ExilePile.SequenceEqual([books[0], books[2], books[3]])
             && Player.DiscardPile.SequenceEqual([books[1], burn]), "三张指定弃牌应分别命中第一、第二、第一名敌人");
         CheckAp(4);
+    }
+
+    private async Task SaveReadout(string name)
+    {
+        var folder = OS.GetCmdlineUserArgs().FirstOrDefault(arg => arg.StartsWith("--p0-screens=", StringComparison.Ordinal));
+        if (folder == null) return;
+        await ToSignal(GetTree().CreateTimer(0.32, ignoreTimeScale: true), SceneTreeTimer.SignalName.Timeout);
+        await Frame();
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        var image = _arena.GetViewport().GetTexture().GetImage();
+        Check(image.SavePng(System.IO.Path.Combine(folder["--p0-screens=".Length..], name + ".png")) == Error.Ok, "详情截图失败");
+    }
+
+    private async Task InspectRules()
+    {
+        var rest = Card("TA-027");
+        var blocked = Card("TA-029");
+        var cooling = Card("TP-012");
+        cooling.CooldownRemaining = 2;
+        await Start(rest, blocked, cooling);
+        var detail = _arena.GetNode<RichTextLabel>("%DetailText");
+        var hero = _ally.Unit!;
+        hero.Star = 4;
+        hero.Hp = 40;
+        ClickCard(blocked);
+        Check(detail.GetParsedText().Contains("存活英雄") && Read<CardInstance?>("_pendingCard") == null,
+            "条件不足时仍应允许阅读，不能进入出牌流程");
+        var tile = Tile(cooling);
+        using var left = new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = true };
+        tile.EmitSignal(Control.SignalName.GuiInput, left);
+        Check(tile.Disabled && detail.GetParsedText().Contains("2 回合") && Read<CardInstance?>("_pendingCard") == null,
+            "冷却中应只读且能看到剩余时间");
+        await Preview(rest);
+        Pick(_ally);
+        await Frame();
+        string current = detail.GetParsedText();
+        Check(current.Contains("本次预计") && current.Contains("15%") && current.Contains("仍可普攻") &&
+            !current.Contains("10%") && !current.Contains("不能普攻")
+            && hero.Hp == 40, "休养生息的四星预览和基础规则混淆，或者预览改变了生命");
+        await SaveReadout("card");
+        var toggle = _arena.GetNode<Button>("%CloseDetailButton").GetParent().GetNode<Button>("ToggleCardRules");
+        Press(toggle);
+        await Frame();
+        string full = detail.GetParsedText();
+        Check(full.Contains("基础规则") && full.Contains("10%") && full.Contains("15%") && full.Contains("使用者升星"),
+            "完整规则应同时保留基础文本和使用者升星说明");
+        Press(toggle);
+        await Frame();
+        Check(!detail.GetParsedText().Contains("10%"), "收起规则后仍残留基础数值");
+        Escape(_arena.GetViewport());
+        await Frame();
+        ClickCard(blocked);
+        Check(!detail.GetParsedText().Contains("本次预计"), "切换卡牌后仍显示上一次的目标预测");
+        Escape(_arena.GetViewport());
+        await Frame();
+        Pick(_ally);
+        await Frame();
+        var priest = (HeroDefinition)hero.Definition;
+        var skillDetails = detail.GetParsedText().Split('\n');
+        for (int i = 0; i < priest.skill_ids.Length; i++)
+        {
+            int cooldown = priest.CooldownAt(hero.Star, true, i);
+            Check(skillDetails.Any(line => line.Contains(priest.SkillName(i)) && line.Contains($"{priest.SkillCost(i)}费")
+                    && line.Contains($"共用冷却 {cooldown} 回合")),
+                $"{priest.SkillName(i)}未显示升星与队长减免后的共用冷却 {cooldown} 回合");
+        }
+        await SaveReadout("hero");
+        CheckAp(5);
+        Escape(_arena.GetViewport());
+        await Frame();
+        await Play(rest, true);
+        Check(hero.Hp == 55 && !hero.RuntimeFlags.Contains("rest_no_attack"),
+            "休养生息的四星预览与实际结算不符");
+        CheckAp(4);
+    }
+
+    private async Task FinalDefenseTiming()
+    {
+        var lastStand = Card("TP-028");
+        var backlash = Card("TA-025");
+        await Start(lastStand, backlash);
+        var survivor = _ally.Unit!;
+        var fallen = new HeroCardInstance(_arena.content.heroes[1]).Deploy();
+        fallen.Hp = 1;
+        Slots("%AllyRow")[1].SetUnit(fallen);
+        Read<System.Collections.Generic.List<HeroCardInstance>>("_heroBag").Clear();
+        _arena.RefreshAll();
+        await Play(lastStand);
+        await Play(backlash, true);
+        Check(!fallen.Alive && survivor.Hp == survivor.MaxHp && survivor.Attack == 15 &&
+            Player.ExilePile.Contains(lastStand), "己方反噬造成最后一名友军阵亡时，最终防线应立刻触发并放逐");
+        foreach (int turns in new[] { 2, 1 })
+        {
+            await NextTurn();
+            Check(survivor.RuntimeInts["final_defense_turns"] == turns && survivor.RuntimeFlags.Contains("retaliation_immune")
+                && survivor.Attack == 15, "触发当回合不应占用最终防线的后续两个自身回合");
+        }
+        await NextTurn();
+        Check(!survivor.RuntimeInts.ContainsKey("final_defense_turns") && !survivor.RuntimeFlags.Contains("retaliation_immune")
+            && survivor.Attack == 10, "最终防线到期未撤销攻击加成与免疫");
+    }
+
+    private async Task DiscountDrawAndFullHand()
+    {
+        // 同样实付 0，只有应用连环计前已经免费的锦囊才可补抽。
+        var zero = Card("TA-007");
+        var first = Card("TA-003");
+        var second = Card("TA-006");
+        var third = Card("TA-002");
+        await Start(zero);
+        Player.DrawPile.AddRange([first, second, third]);
+        _battle.IncreaseNextActiveCost("player", 1);
+        _battle.RuntimeInts["chain:player"] = 1;
+        _arena.RefreshAll();
+        await Play(zero);
+        Check(Player.Hand.Count == 2 && Player.DrawPile.Count == 1 && !_battle.RuntimeInts.ContainsKey("chain:player"),
+            "风暴把迷蒙指引加到 1 费，连环计减到 0 费时不能再补抽");
+
+        var heal = Card("TA-003");
+        await Start(heal);
+        _battle.RuntimeInts["chain:player"] = 1;
+        typeof(TrainingArena).GetField("_freeCardId", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(_arena, heal.Definition.id.ToString());
+        var reward = Card("TA-006");
+        Player.DrawPile.Add(reward);
+        _arena.RefreshAll();
+        await Play(heal, true);
+        Check(Player.Hand.SequenceEqual([reward]) && !_battle.RuntimeInts.ContainsKey("chain:player"),
+            "已经被免单的牌应在结算后补抽一次");
+        CheckAp(5);
+
+        var protect = Card("TP-011");
+        var counter = Card("TP-008", "ai");
+        await Start(protect);
+        await Play(protect);
+        for (int i = 0; i < DeckState.HandLimit; i++)
+            Player.Hand.Add(new CardInstance(first.Definition) { Zone = CardInstance.ZoneKind.Hand, FaceUp = true });
+        SetEnemyGate(counter);
+        await NextTurn();
+        Check(Player.Hand.Count == DeckState.HandLimit && _battle.Passives.Any(p => p.Card == counter),
+            "满手时没有回合抽牌，不应消耗多就是坏");
     }
 
     private async Task DynamicCosts()

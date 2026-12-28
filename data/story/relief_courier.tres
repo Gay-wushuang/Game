@@ -1,0 +1,24 @@
+[gd_resource type="Resource" script_class="HeroDefinition" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/data/HeroDefinition.cs" id="1"]
+[ext_resource type="Texture2D" path="res://assets/art/story/relief/courier_portrait.png" id="2"]
+
+[resource]
+script = ExtResource("1")
+id = &"relief_courier"
+display_name = "传令兵"
+description = "北门的传令兵，带着迟到的换防令赶来。他是斥候，熟悉门卫的出剑习惯。"
+tags = PackedStringArray("斥候", "援军")
+artwork = ExtResource("2")
+battle_portrait = ExtResource("2")
+portrait_center_x = 0.468
+portrait_eye_y = 0.200
+portrait_zoom = 1.0
+character_number = 101
+hero_type = 2
+max_hp = 20
+attack = 6
+skill_cooldown = 0
+star_attack_choices = PackedInt32Array(2, 0, 0, 2, 0, 3)
+star_hp_choices = PackedInt32Array(6, 0, 0, 6, 0, 8)
+star_progression_text = "一星与四星可强化攻击或生命。六星同时强化两项，转为无职业。"

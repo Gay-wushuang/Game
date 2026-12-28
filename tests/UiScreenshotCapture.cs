@@ -48,8 +48,7 @@ public partial class UiScreenshotCapture : Node
             {
                 page.GetNode<Button>("%PrevButton").EmitSignal(Button.SignalName.Pressed);
                 var hero = page.GetNode<GridContainer>("%CardGrid").GetChild<Button>(1);
-                hero.ButtonPressed = true;
-                hero.EmitSignal(Button.SignalName.Pressed);
+                hero.EmitSignal(Control.SignalName.GuiInput, new InputEventMouseButton { ButtonIndex = MouseButton.Right, Pressed = true });
             }
             for (var frame = 0; frame < 8; frame++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             using var image = viewport.GetTexture().GetImage();

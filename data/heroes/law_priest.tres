@@ -1,29 +1,24 @@
-[gd_resource type="Resource" script_class="HeroDefinition" load_steps=8 format=3]
+[gd_resource type="Resource" script_class="HeroDefinition" load_steps=3 format=3]
 [ext_resource type="Script" path="res://scripts/data/HeroDefinition.cs" id="1"]
-[ext_resource type="Texture2D" path="res://assets/art/heroes/hero_role_4/hero_role_4_idle.png" id="2_idle"]
-[ext_resource type="Texture2D" path="res://assets/art/heroes/hero_role_4/hero_role_4_attack.png" id="3_attack"]
-[ext_resource type="Texture2D" path="res://assets/art/heroes/hero_role_4/hero_role_4_skill.png" id="4_skill"]
-[ext_resource type="Texture2D" path="res://assets/art/heroes/hero_role_4/hero_role_4_hit.png" id="5_hit"]
-[ext_resource type="Texture2D" path="res://assets/art/heroes/hero_role_4/hero_role_4_defeated.png" id="6_defeated"]
-[ext_resource type="Texture2D" path="res://assets/art/heroes/hero_role_4/hero_role_4_portrait_gemini.png" id="7_portrait"]
+[ext_resource type="Texture2D" path="res://assets/art/heroes/hero_role_4/hero_role_4_portrait_keyed.png" id="2_portrait"]
 [resource]
 script = ExtResource("1")
-artwork = ExtResource("2_idle")
-battle_portrait = ExtResource("7_portrait")
-portrait_center_x = 0.446
-portrait_eye_y = 0.228
-portrait_zoom = 1.1
-idle_artwork = ExtResource("2_idle")
-attack_artwork = ExtResource("3_attack")
-skill_artwork = ExtResource("4_skill")
-hit_artwork = ExtResource("5_hit")
-defeated_artwork = ExtResource("6_defeated")
+artwork = ExtResource("2_portrait")
+battle_portrait = ExtResource("2_portrait")
+portrait_center_x = 0.507
+portrait_eye_y = 0.259
+portrait_zoom = 1.0
+idle_artwork = ExtResource("2_portrait")
+attack_artwork = ExtResource("2_portrait")
+skill_artwork = ExtResource("2_portrait")
+hit_artwork = ExtResource("2_portrait")
+defeated_artwork = ExtResource("2_portrait")
 id = &"hero_role_4"
 display_name = "神无月"
 description = "削弱敌方并通过施法恢复生命的祭司。"
 tags = PackedStringArray("祭司", "削弱", "恢复")
 designer_notes = "依据 docs/角色4.md，祭司映射第四职业。"
-custom_fields = {"skill_heal_ratio": 0.05, "mark_attack_down": 2, "mark_duration": 3, "link_duration": 2, "leader_duration": 5}
+custom_fields = {"skill_heal_ratio": 0.05, "mark_attack_down": 3, "mark_duration": 2, "link_duration": 2, "leader_duration": 5}
 character_number = 4
 hero_type = 3
 initial_star = 0
@@ -31,10 +26,16 @@ max_hp = 80
 attack = 5
 innate_ability = &"spell_recovery"
 skill_ids = PackedStringArray("weakening_mark", "equal_decline")
-passive_text = "使用技能后恢复当前生命值的5%。"
-skill_1_text = "标记：敌方攻击-2持续3回合，冷却5回合。"
-skill_2_text = "共衰：双方攻击持续降低至一方归0，持续2回合。"
+skill_names = PackedStringArray("削弱标记", "共衰")
+skill_costs = PackedInt32Array(0, 0)
+skill_cooldown = 3
+skill_cooldowns = PackedInt32Array(3, 4)
+skill_enemy_targets = PackedInt32Array(1, 1)
+passive_text = "施放技能后回复生命上限的5%。"
+passive_at_five = "施放技能后回复生命上限的10%。"
+skill_1_text = "标记一名敌人，使其攻击力降低3点，持续2回合。"
+skill_2_text = "为生命比例最低的另一名友方英雄加14盾。绑定敌人2回合，每轮双方攻击各降1，最低为0。"
 leader_bonus_text = "己方技能冷却-1，持续5回合。"
-star_attack_choices = PackedInt32Array(10, 0, 0, 10, 0, 45)
-star_hp_choices = PackedInt32Array(35, 0, 0, 40, 0, 95)
+star_attack_choices = PackedInt32Array(4, 0, 0, 6, 0, 18)
+star_hp_choices = PackedInt32Array(20, 0, 0, 30, 0, 40)
 star_progression_text = "2星冷却-1；3星克制伤害加成降至25%；5星施法恢复10%；6星无职业。"

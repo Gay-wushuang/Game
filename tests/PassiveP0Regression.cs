@@ -37,15 +37,16 @@ public static class PassiveP0Regression
         }
         bool Eligible(CardInstance card, PassiveEventContext evt) =>
             PassiveTriggerResolver.CanTrigger(state.Passives.Single(p => p.Card == card), evt, state);
-        CardExecutionContext Context(CardInstance card, PassiveEventContext? evt = null) => new()
+        CardExecutionContext Context(CardInstance card, PassiveEventContext? evt = null,
+            Func<DamageRequest, int, DamageResult>? damage = null) => new()
         {
             State = state, Card = card, Source = evt?.SourceUnit, Target = evt?.SubjectUnit,
             OwnerDeck = card.OwnerId == "player" ? own : opponent,
-            OpponentDeck = card.OwnerId == "player" ? opponent : own, Log = _ => { }
+            OpponentDeck = card.OwnerId == "player" ? opponent : own, Log = _ => { }, DamageHandler = damage
         };
-        CardExecutionContext Fire(CardInstance card, PassiveEventContext evt)
+        CardExecutionContext Fire(CardInstance card, PassiveEventContext evt, Func<DamageRequest, int, DamageResult>? damage = null)
         {
-            var exec = Context(card, evt);
+            var exec = Context(card, evt, damage);
             var previous = state.CurrentPassiveEvent;
             state.CurrentPassiveEvent = evt;
             try
@@ -78,7 +79,33 @@ public static class PassiveP0Regression
         Check(collected.Single().Card == first && Fire(first, Hit(5)).Cancelled && state.Passives.Single().Card == blocked,
             "TP-001 同一伤害只能消耗一张异议，并按战门格号结算");
         var substitute = Set(25, 2);
-        Check(Eligible(substitute, Hit(5)) && Fire(substitute, Hit(5)).Cancelled && !Eligible(substitute, Hit(5)), "TP-025 单方每局仅限一次");
+        var duplicate = Card(25);
+        own.Hand.Add(duplicate);
+        Check(!state.TryPlacePassive("player", 0, duplicate), "TP-025 每方一次，不能重复盖放");
+        ally.Hp = 12; ally.MaxHp = 70; ally.ShieldPoints = 6; ally.DamageTakenMultiplier = 1.2f;
+        var minor = Hit(DamageResolution.PreviewHpDamage(ally, 15));
+        Check(minor.PendingDamage == 11 && !Eligible(substitute, minor) && !Fire(substitute, minor).Cancelled
+            && ally.ShieldPoints == 6, "TP-025 护盾吸收后未致命，不耗牌也不加盾");
+        foreach (var tag in new[] { "TRUE", "LIFE_COST" })
+        {
+            var bypass = new PassiveEventContext { EventKey = "BEFORE_DAMAGE", AttackTarget = ally, PendingDamage = 99, DamageTag = tag };
+            Check(!Eligible(substitute, bypass) && !Fire(substitute, bypass).Cancelled, $"TP-025 不得响应 {tag}");
+        }
+        var lethal = Hit(DamageResolution.PreviewHpDamage(ally, 16));
+        Check(lethal.PendingDamage == 12 && Eligible(substitute, lethal) && Fire(substitute, lethal).Cancelled
+            && ally.Hp == 12 && ally.ShieldPoints == 24 && !Eligible(substitute, lethal)
+            && !Fire(substitute, lethal).Cancelled && ally.ShieldPoints == 24,
+            "TP-025 恰好致命也应阻止，原盾保留并叠加 70 × 25% 四舍五入所得 18 盾，单方每局一次");
+        ally.DamageTakenMultiplier = 1f;
+        ally.ShieldPoints = 0;
+        ally.MaxHp = ally.Hp = 100;
+        state.RemovePassive(substitute);
+        Check(!state.TryPlacePassive("player", 0, duplicate) && own.Hand.Contains(duplicate), "TP-025 已发动后不能再次付费设伏");
+        own.Hand.Remove(duplicate);
+        var enemySubstitute = Set(25, 0, "ai");
+        var incoming = new PassiveEventContext { EventKey = "BEFORE_DAMAGE", SubjectUnit = foe, SourceUnit = ally, PendingDamage = 110 };
+        Check(Eligible(enemySubstitute, incoming) && Fire(enemySubstitute, incoming).Cancelled && foe.ShieldPoints == 25 && !Eligible(enemySubstitute, incoming),
+            "TP-025 我方消耗替身次数不能影响对方");
         ally.CountsForOutcome = false;
         Check(!Eligible(blocked, Hit(1)), "非英雄召唤物不能消耗英雄专属挡伤");
         ally.CountsForOutcome = true;
@@ -88,6 +115,12 @@ public static class PassiveP0Regression
             "TP-024 仅致命时返还实际可损失的生命，并经过对方护盾");
         Check(!Fire(mutual, new() { EventKey = "BEFORE_DAMAGE", AttackTarget = ally, PendingDamage = 99, SuppressRecursiveResponses = true }).Cancelled,
             "TP-024 不得递归响应反制伤害");
+        DamageResult NoWindow(DamageRequest request, int amount) =>
+            throw new InvalidOperationException("复制、反制伤害不得重复打开响应窗口");
+        foe.DamageTakenMultiplier = 1.2f;
+        foe.ShieldPoints = 3;
+        Check(Fire(mutual, Hit(90), NoWindow).Cancelled && foe.Hp == 56 && foe.ShieldPoints == 0,
+            "TP-024 返回的普通伤害应先扣盾再计算易伤，且不再触发其他反制");
 
         Reset();
         var shield = Set(2, 0);
@@ -116,6 +149,12 @@ public static class PassiveP0Regression
         state.RemovePassive(book);
         PassiveTriggerResolver.FinishLeaving(own, book);
         Check(own.Hand.Count == 3 && book.CooldownRemaining == 2 && own.DiscardPile.Contains(book), "TP-012 下回合再抽一并冷却");
+        state.RemovePassive(shield);
+        PassiveTriggerResolver.FinishLeaving(own, shield, resolved: false);
+        own.TickCooldowns();
+        Check(shield.CanPlay && prevent.CooldownRemaining == 1 && book.CooldownRemaining == 1, "神器离场冷却 1/2/2 回合");
+        own.TickCooldowns();
+        Check(prevent.CanPlay && book.CanPlay, "神器2和神器3第二次冷却计时后应可使用");
 
         Reset();
         var oldExpose = Set(3, 2);
@@ -131,6 +170,39 @@ public static class PassiveP0Regression
         Check(!Eligible(trap, end) && trap.RuntimeInts["latent"] == 1 && foe.Hp == 85, "TP-017 同回合不能重复扣减");
         state.AdvanceTurn(); Fire(trap, end);
         Check(foe.Hp == 70 && state.Passives.All(p => p.Card != trap), "TP-017 第二个自身回合结束时离场");
+
+        Reset();
+        var armored = new UnitState { Definition = new HeroDefinition { id = "hero_role_1" },
+            Hp = 70, MaxHp = 100, ShieldPoints = 3, DamageTakenMultiplier = 1.2f };
+        state.EnemyUnits.Clear();
+        state.EnemyUnits.Add(armored);
+        state.SetSlotUnit("ai", 0, armored);
+        int windows = 0;
+        DamageResult OpenWindow(DamageRequest request, int amount)
+        {
+            Check(request.Tag == "NORMAL" && !request.SuppressRecursiveResponses, "引信与毒雾首次伤害均可响应");
+            windows++;
+            return DamageResolution.Apply(request, amount, cancelled: windows == 2);
+        }
+        var timed = Set(17, 0);
+        Fire(timed, end, OpenWindow);
+        state.AdvanceTurn();
+        Fire(timed, end, OpenWindow);
+        Check(windows == 1 && armored.Hp == 59 && armored.ShieldPoints == 0,
+            "TP-017 15 点普通伤害仅减伤一次，护甲后 12、扣盾后 9、易伤后 11");
+        ally.DamageTakenMultiplier = 1.2f;
+        ExpansionPassiveEffects.OnInvalidated(Context(Card(17)));
+        Check(ally.Hp == 82, "TP-017 引信遭揭穿的己方伤害也受易伤影响");
+        var toxic = Set(22, 0);
+        Fire(toxic, start, OpenWindow);
+        Check(windows == 2 && armored.Hp == 59 && toxic.RuntimeInts["corrosion_count"] == 1,
+            "TP-022 首次伤害能被抵消，并消耗本次侵蚀计数");
+        state.AdvanceTurn();
+        Fire(toxic, start, OpenWindow);
+        Check(windows == 3 && armored.Hp == 55, "TP-022 第二次侵蚀 5 点，护甲后 3，易伤后 4");
+        ExpansionPassiveEffects.CopyEffect(Context(Card(18, "ai"), damage: NoWindow), toxic);
+        Check(ally.Hp == 76 && toxic.RuntimeInts["corrosion_count"] == 2,
+            "TP-018 镜像毒雾仅复制本次 5 点普通伤害，不更新原牌计数或再次触发响应");
 
         Reset();
         var dying = Set(20, 2);
@@ -178,6 +250,17 @@ public static class PassiveP0Regression
         Check(state.TryPlacePassive("ai", 1, fog) && !fog.RuntimeInts.ContainsKey("corrosion_count"), "再次设置应重置毒雾");
 
         Reset();
+        var mirror = Set(18, 1, "ai");
+        var sacrifice = Set(21, 0);
+        var altar = Set(19, 1);
+        Fire(mirror, Placed(sacrifice));
+        ally.Hp = 0;
+        Fire(altar, new() { EventKey = "HERO_DIED", SubjectUnit = ally, SubjectOwnerId = "player", SacrificeCard = sacrifice });
+        Check(own.DiscardPile.Single() == sacrifice && opponent.DiscardPile.Single() == mirror
+            && !mirror.RuntimeStrings.ContainsKey("mirror_instance") && ally.Hp == 50 && foe.Hp == 100,
+            "TP-018/019 被记录的炮台提前被献祭时镜像失效，不发动伤害");
+
+        Reset();
         var cannon = Set(21, 2);
         var chain = Set(16, 1);
         Set(22, 0);
@@ -218,7 +301,16 @@ public static class PassiveP0Regression
         Check(!Fire(Card(23), attack).Cancelled && foe.Hp == 89 && foe.ShieldPoints == 100, "TP-023 契约费用绕过护盾并向上取整");
         foe.Hp = 11;
         Check(Fire(Card(23), attack).Cancelled && foe.Hp == 11, "TP-023 不能支付致死费用");
-        Check(Fire(Card(10), phase).Cancelled && Fire(Card(8), draw).Cancelled, "TP-008/010 抽牌和战斗阶段取消标记错误");
+        Check(Fire(Card(8), draw).Cancelled, "TP-008 应取消抽牌");
+        var cage = Set(10, 1);
+        var spareCage = Set(10, 2);
+        Check(Eligible(cage, phase) && !Fire(cage, phase).Cancelled && state.HeroActionsRestricted("ai")
+            && !state.HeroActionsRestricted("player") && !Eligible(spareCage, phase),
+            "TP-010 仅限制敌方英雄行动，不跳过战斗阶段或连耗第二张囚笼");
+        state.RemovePassive(cage);
+        PassiveTriggerResolver.FinishLeaving(own, cage);
+        state.EndBattlePhase("ai");
+        Check(own.DiscardPile.Contains(cage) && Eligible(spareCage, phase), "TP-010 应弃置并在阶段结束解除限制");
         var slot = new PassiveEventContext { EventKey = "ENEMY_SLOT_EMPTY", SubjectOwnerId = "ai", SubjectSlotIndex = 1 };
         var rabbit = Set(15, 1);
         Fire(rabbit, slot);
@@ -248,6 +340,17 @@ public static class PassiveP0Regression
         own.DrawPile.AddRange(Enumerable.Range(0, 6).Select(_ => Active("player")));
         Fire(Card(7), new() { EventKey = "HAND_EMPTY" });
         Check(own.Hand.Count == 5, "TP-007 未补足五张手牌");
+        Reset();
+        own.Hand.AddRange(Enumerable.Range(0, DeckState.HandLimit).Select(_ => Active("player")));
+        var heldTop = Active("player");
+        own.DiscardPlaced(heldTop);
+        Fire(Card(26), next);
+        var nextEnemy = Active();
+        opponent.DrawPile.Add(nextEnemy);
+        Fire(Card(27), draw);
+        Check(own.Hand.Count == DeckState.HandLimit && own.DiscardPile.Single() == heldTop
+            && own.ExilePile.Single() is { IsTemporaryCopy: true, RuntimeCostOverride: 0 }
+            && opponent.PeekPreparedTop() == nextEnemy, "TP-026/027 手牌已满时保留弃牌堆顶，复制直接放逐并保留原牌");
         Check(tested.Count == 30, $"被动规则回归仅执行 {tested.Count}/30 个 Lua 入口");
         GD.Print("[PASS] PassiveP0Regression：30 张伏牌 Lua 入口及触发、消费、镜像和回合边界通过");
     }

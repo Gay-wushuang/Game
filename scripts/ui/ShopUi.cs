@@ -108,7 +108,7 @@ public partial class ShopUi : Control
             offer.ToggleMode = true;
             offer.SizeFlagsHorizontal = SizeFlags.ExpandFill;
             offer.CustomMinimumSize = new Vector2(0, 90);
-            offer.TooltipText = card.rules_text;
+            offer.TooltipText = CardRuleLayout.Summary(card);
             offer.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
             _offers.AddChild(offer);
             if (_selected == card) offer.SetPressedNoSignal(true);
@@ -121,6 +121,7 @@ public partial class ShopUi : Control
     private void ShowSelected()
     {
         Clear(_detail);
+        _detail.GetParent<ScrollContainer>().ScrollVertical = 0;
         foreach (var offer in _offers.GetChildren().OfType<Button>())
             offer.SetPressedNoSignal(_selected != null && offer.Name == $"Offer_{_selected.design_code}");
         if (_selected is not { } card) return;
@@ -135,7 +136,17 @@ public partial class ShopUi : Control
         preview.MouseFilter = MouseFilterEnum.Ignore;
         preview.FocusMode = FocusModeEnum.None;
         _detail.AddChild(PeripheralLayout.Label($"稀有度 {card.rarity}   ·   {(owned ? "已收录" : $"招募需 {cost} 点补给")}", 20, Gold));
-        _detail.AddChild(PeripheralLayout.Label(card.rules_text, 20, Colors.White));
+        var rules = new RichTextLabel
+        {
+            Name = "RecruitRules", BbcodeEnabled = true, FitContent = true, ScrollActive = false,
+            SizeFlagsHorizontal = SizeFlags.ExpandFill, AutowrapMode = TextServer.AutowrapMode.WordSmart,
+            MouseFilter = MouseFilterEnum.Ignore,
+            Text = BattleReadout.Card(new CardInstance(card, "catalog"), reference: true)
+        };
+        rules.AddThemeFontSizeOverride("normal_font_size", 20);
+        rules.AddThemeFontSizeOverride("bold_font_size", 20);
+        rules.AddThemeConstantOverride("line_separation", 5);
+        _detail.AddChild(rules);
         if (owned) return;
         var purchase = PeripheralLayout.Button("PurchaseButton", $"招募 · {cost} 补给", () => ConfirmRecruit(card));
         purchase.Disabled = _profile.Supplies < cost;

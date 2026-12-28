@@ -44,7 +44,12 @@ public static class ExpansionCardRegressionTest
             var x = Setup(cards, "MUTUAL_DESTRUCTION"); x.Battle.CurrentPassiveEvent = new() { EventKey = "BEFORE_DAMAGE", SourceUnit = x.Target, AttackTarget = x.Source, PendingDamage = 100, SubjectOwnerId = "player" }; var exec = Resolve(x); Check(exec.Cancelled && x.Target.Hp == 0, "TP-024同归于尽错误");
         }
         {
-            var x = Setup(cards, "SUBSTITUTION"); var exec = Resolve(x); Check(exec.Cancelled && x.Battle.RuntimeFlags.Contains("substitution_used:player"), "TP-025替身术错误");
+            var x = Setup(cards, "SUBSTITUTION");
+            Check(!Resolve(x).Cancelled, "TP-025 不能在伤害窗口外发动");
+            x.Battle.CurrentPassiveEvent = new() { EventKey = "BEFORE_DAMAGE", AttackTarget = x.Source, PendingDamage = 100 };
+            var exec = Resolve(x);
+            Check(exec.Cancelled && x.Source.ShieldPoints == 25 && x.Target.ShieldPoints == 0 &&
+                x.Battle.RuntimeFlags.Contains("substitution_used:player"), "TP-025 替身应给受保护的英雄加盾");
         }
         {
             var x = Setup(cards, "REWIND_TIME"); var recover = new CardInstance(cards[0]); x.Player.DiscardPile.Add(recover); Resolve(x); Check(x.Player.Hand.Contains(recover), "TP-026时光倒流错误");
@@ -80,6 +85,7 @@ public static class ExpansionCardRegressionTest
             x.Target.RuntimeInts["charge_stacks"] = 2;
             x.Target.RuntimeInts["charge_bonus"] = 4;
             x.Target.Attack += 4;
+            x.Selection.SelectedCardIds.Add("charge_stacks");
             Resolve(x);
             Check(x.Source.Attack == 24 && x.Target.Attack == 20 && x.Source.RuntimeInts["charge_stacks"] == 2 &&
                 !x.Target.RuntimeInts.ContainsKey("charge_bonus") && x.Target.RuntimeInts["flame_marks"] == 3,

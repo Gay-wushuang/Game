@@ -20,8 +20,7 @@ public sealed class CardResolver : IDisposable
     {
         "CANCEL_PENDING_EFFECT",
         "CANCEL_DAMAGE",
-        "CANCEL_DRAW",
-        "SKIP_ENEMY_BATTLE_PHASE"
+        "CANCEL_DRAW"
     };
 
     public bool Resolve(CardExecutionContext context, out string error)

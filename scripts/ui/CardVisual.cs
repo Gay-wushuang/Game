@@ -13,6 +13,19 @@ public partial class CardVisual : Control
         return id.StartsWith("card_", System.StringComparison.Ordinal) ? id[5..] : id;
     }
 
+    // 同一帧常会销毁旧手牌再重建下一手，保留纹理的托管引用，避免和 Godot 的释放回调交错。
+    // 编辑器预览始终使用实时资源，运行时只保留已展示过的卡面。
+    private static readonly System.Collections.Generic.Dictionary<string, Texture2D> RuntimeArt = new();
+    private static Resource? _runtimeTitles;
+    internal static Texture2D LoadArt(string path)
+    {
+        if (Engine.IsEditorHint()) return GD.Load<Texture2D>(path);
+        if (!RuntimeArt.TryGetValue(path, out var texture)) RuntimeArt[path] = texture = GD.Load<Texture2D>(path);
+        return texture;
+    }
+    private static Resource LoadTitles(string path) => Engine.IsEditorHint() ? GD.Load<Resource>(path)
+        : _runtimeTitles ??= GD.Load<Resource>(path);
+
     private Texture2D? _illustrationTexture;
     private Texture2D? _frameTexture;
     private Texture2D? _starTexture;
@@ -88,20 +101,20 @@ public partial class CardVisual : Control
             ResourceLoader.Exists($"{poster}/frame.png", "Texture2D") &&
             ResourceLoader.Exists($"{poster}/star_unit.png", "Texture2D"))
         {
-            _illustrationTexture = GD.Load<Texture2D>($"{poster}/illustration.png");
-            _frameTexture = GD.Load<Texture2D>($"{poster}/frame.png");
-            _starTexture = GD.Load<Texture2D>($"{poster}/star_unit.png");
+            _illustrationTexture = LoadArt($"{poster}/illustration.png");
+            _frameTexture = LoadArt($"{poster}/frame.png");
+            _starTexture = LoadArt($"{poster}/star_unit.png");
         }
         else
         {
             var illustrationPath = $"{root}/illustrations/{definition.id}.png";
             _illustrationTexture = ResourceLoader.Exists(illustrationPath, "Texture2D")
-                ? GD.Load<Texture2D>(illustrationPath)
-                : definition.artwork ?? GD.Load<Texture2D>("res://assets/art/ui/academy/crest.png");
-            _frameTexture = GD.Load<Texture2D>(_isPassive
+                ? LoadArt(illustrationPath)
+                : definition.artwork ?? LoadArt("res://assets/art/ui/academy/crest.png");
+            _frameTexture = LoadArt(_isPassive
                 ? $"{root}/templates/frame_passive.png"
                 : $"{root}/templates/frame_active.png");
-            _starTexture = GD.Load<Texture2D>($"{root}/templates/star.png");
+            _starTexture = LoadArt($"{root}/templates/star.png");
         }
         _previewCardName = definition.display_name;
         _boundCostText = CardTile.CostText(card);
@@ -140,6 +153,8 @@ public partial class CardVisual : Control
         EnsureStateOverlay();
         _stateOverlay?.SetState(hovered, selected, disabled);
     }
+
+    internal void SetKeyboardFocus(bool focused) => _stateOverlay?.SetKeyboardFocus(focused);
 
     private void EnsureStateOverlay()
     {
@@ -183,18 +198,18 @@ public partial class CardVisual : Control
     {
         if (string.IsNullOrEmpty(_frameTexture?.ResourcePath)) return null;
         var directory = _frameTexture.ResourcePath.GetBaseDir();
-        _titleNames ??= GD.Load<Resource>($"{Templates}/title_names.tres");
+        _titleNames ??= LoadTitles($"{Templates}/title_names.tres");
         if (_titleNames.GetMeta(directory.GetFile(), "").AsString() != _previewCardName) return null;
         var path = $"{directory}/title.png";
-        return ResourceLoader.Exists(path, "Texture2D") ? GD.Load<Texture2D>(path) : null;
+        return ResourceLoader.Exists(path, "Texture2D") ? LoadArt(path) : null;
     }
 
-    private void PlaceLettering(string nodeName, Texture2D? texture, Vector2 position = default, bool aboveState = false)
+    private TextureRect? PlaceLettering(string nodeName, Texture2D? texture, Vector2 position = default, bool aboveState = false)
     {
         var layer = GetNodeOrNull<TextureRect>(nodeName);
         if (layer == null)
         {
-            if (texture == null) return;
+            if (texture == null) return null;
             layer = new TextureRect
             {
                 Name = nodeName,
@@ -209,6 +224,7 @@ public partial class CardVisual : Control
         layer.Visible = texture != null;
         layer.Position = position;
         layer.Size = texture?.GetSize() ?? Vector2.Zero;
+        return layer;
     }
 
     private void RefreshLettering(bool poster, Label caption, Label value, Label title)
@@ -216,7 +232,7 @@ public partial class CardVisual : Control
         var lettering = poster ? TitleLettering() : null;
         PlaceLettering("TitleGlyphs", lettering);
         title.Visible = lettering == null;
-        PlaceLettering("APGlyphs", poster ? GD.Load<Texture2D>($"{Templates}/ap.png") : null, aboveState: true);
+        PlaceLettering("APGlyphs", poster ? LoadArt($"{Templates}/ap.png") : null, aboveState: true);
         caption.Visible = !poster;
         RefreshCostDigits(poster, value);
     }
@@ -230,7 +246,7 @@ public partial class CardVisual : Control
         var useAtlas = poster && text.Length is 1 or 2 && glyphs.Contains(text[0]) &&
             (text.Length == 1 || glyphs.Contains(text[1]));
         value.Visible = !useAtlas;
-        var digits = useAtlas ? GD.Load<Texture2D>($"{Templates}/digits.png") : null;
+        var digits = useAtlas ? LoadArt($"{Templates}/digits.png") : null;
         for (int i = 0; i < 2; i++)
         {
             var glyph = digits != null && i < text.Length ? new AtlasTexture
@@ -238,7 +254,12 @@ public partial class CardVisual : Control
                 Atlas = digits,
                 Region = new Rect2(glyphs.IndexOf(text[i]) * 16, 0, 16, 16)
             } : null;
-            PlaceLettering($"CostDigit{i}", glyph, new Vector2(8 + 11 * i, 22), aboveState: true);
+            var digit = PlaceLettering($"CostDigit{i}", glyph, new Vector2(8 + 11 * i, 22), aboveState: true);
+            if (digit == null) continue;
+            // 单字向右上放大，墨迹落在 AP 下方的 y=19…37，
+            // 避开「暴力手段」左上角的白色斜线。双字沿用原稿字距。
+            digit.PivotOffset = new Vector2(0, 12);
+            digit.Scale = text.Length == 1 ? Vector2.One * 1.5f : Vector2.One;
         }
     }
 
@@ -268,6 +289,15 @@ public partial class CardVisual : Control
         var cooldown = GetNode<Label>("Cooldown");
         cooldown.Visible = _cooldown > 0;
         cooldown.Text = _cooldown > 0 ? $"冷却 {_cooldown} 回合" : "";
+        if (cooldown.Visible)
+        {
+            var strip = BattleDecoration.Panel(AcademyStyle.Ink, 0);
+            strip.BorderWidthLeft = 3;
+            strip.BorderColor = AcademyStyle.Gold;
+            cooldown.AddThemeStyleboxOverride("normal", strip);
+            cooldown.AddThemeConstantOverride("outline_size", 0);
+            cooldown.AddThemeColorOverride("font_color", AcademyStyle.Gold);
+        }
         var title = GetNode<Label>("CardName");
         var font = title.GetThemeFont("font");
         title.OffsetTop = poster ? 202 : 194;

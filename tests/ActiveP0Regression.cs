@@ -148,7 +148,25 @@ public static class ActiveP0Regression
             Play(5, f, f.Foe);
             Check(f.Foe.Hp == 100 && f.Foe.ShieldPoints == 100, "伤害取消后不能扣盾");
             Play(15, f, f.Foe);
-            Check(f.Foe.Hp == 60 && f.Foe.ShieldPoints == 100, "目中无人应跳过伤害取消与护盾");
+            Check(f.Foe.Hp == 65 && f.Foe.ShieldPoints == 100, "目中无人应跳过伤害取消与护盾，造成生命上限 35% 的真伤");
+        }
+        {
+            var f = Fresh();
+            f.Foe.Hp = f.Foe.MaxHp = 70;
+            Play(15, f, f.Foe);
+            Check(f.Foe.Hp == 45, "目中无人对生命上限 70 的英雄应将 24.5 点真伤四舍五入为 25 点");
+            f.Foe.Hp = 0;
+            var revive = new CardExecutionContext
+            {
+                State = f.Battle, Card = new CardInstance(cards["TP-004"], "ai"),
+                OwnerDeck = f.Enemy, OpponentDeck = f.Player, Target = f.Foe, Log = _ => { }
+            };
+            Check(resolver.Resolve(revive, out var error) && f.Foe.Hp == 28, $"杀出冥界应按生命上限 70 的 40% 复活到 28 点生命 {error}");
+            Play(15, f, f.Foe);
+            Check(f.Foe.Alive && f.Foe.Hp == 3, "复活至 28 点生命后，目中无人应造成 25 点真伤，剩余 3 点生命");
+            f.Foe.Hp = 25;
+            Play(15, f, f.Foe);
+            Check(!f.Foe.Alive && f.Foe.Hp == 0, "目中无人仍应击杀生命上限 70、当前生命恰好 25 的英雄");
         }
         {
             var f = Fresh();
@@ -167,6 +185,20 @@ public static class ActiveP0Regression
         }
         {
             var f = Fresh();
+            var top = Card(6);
+            var below = Card(7);
+            f.Player.DrawPile.Add(top);
+            f.Player.DiscardPile.Add(below);
+            for (int i = 1; i < DeckState.HandLimit; i++) f.Player.Hand.Add(Card(1));
+            Play(13, f, selection: Choose(top, below), reject: true);
+            Check(f.Player.DrawPile.Single() == top && f.Player.DiscardPile.Single() == below,
+                "侦查超出手牌容量时不可先拿一张或改变牌堆");
+            Play(13, f, selection: Choose(below), draw: _ => throw new InvalidOperationException("侦查不能触发抽牌"));
+            Check(f.Player.Hand.Count == DeckState.HandLimit && f.Player.Hand[^1] == below && f.Player.DrawPile.Single() == top,
+                "侦查仅余一个空位时应能从弃牌中选择一张");
+        }
+        {
+            var f = Fresh();
             f.Foe.RuntimeInts["flame_marks"] = 3;
             f.Foe.ShieldPoints = 9;
             Play(19, f, f.Foe, reject: true);
@@ -181,6 +213,22 @@ public static class ActiveP0Regression
             Check(high.Attack == 35 && high.RuntimeInts["charge_stacks"] == 1 && high.RuntimeInts["charge_bonus"] == 4
                 && f.Foe.Attack == 20 && f.Foe.RuntimeInts["flame_marks"] == 3 && f.Foe.ShieldPoints == 9
                 && !f.Foe.RuntimeInts.ContainsKey("charge_bonus"), "移花接木应把原增益与持续次数一起转给最高攻英雄");
+        }
+        {
+            var f = Fresh();
+            var left = Hero();
+            f.Battle.PlayerUnits.Add(left);
+            f.Battle.SetSlotUnit("player", 0, left);
+            f.Battle.SetSlotUnit("player", 4, f.Ally);
+            f.Foe.RuntimeInts["charge_stacks"] = 2;
+            f.Foe.RuntimeInts["charge_bonus"] = 4;
+            f.Foe.Attack += 4;
+            Play(19, f, f.Foe, Choose(), reject: true);
+            Check(f.Foe.Attack == 24 && f.Foe.RuntimeInts["charge_stacks"] == 2
+                && left.Attack == 20 && f.Ally.Attack == 20, "移花接木不可替空白提交自动选取增益");
+            Play(19, f, f.Foe);
+            Check(left.Attack == 24 && left.RuntimeInts["charge_stacks"] == 2 && f.Ally.Attack == 20
+                && f.Foe.Attack == 20, "移花接木自动结算时并列最高攻应取最左槽位，不依赖单位列表顺序");
         }
         {
             var f = Fresh();
@@ -229,6 +277,29 @@ public static class ActiveP0Regression
         }
         {
             var f = Fresh();
+            f.Ally.LinkedEnemy = f.Foe.LinkedEnemy = 0;
+            f.Ally.LinkTurns = f.Foe.LinkTurns = 1;
+            Play(23, f);
+            Check(f.Ally.Hp == 92 && f.Foe.Hp == 92 && f.Battle.PlayerActionPoints == 5 &&
+                f.Ally.LinkTurns == 0 && f.Foe.LinkTurns == 0 && f.Ally.LinkedEnemy == -1 && f.Foe.LinkedEnemy == -1,
+                "破镜重圆须将双向记录去重，低星不返还行动点");
+            Play(24, f, reject: true, deploy: _ => false);
+            Check(f.Battle.PlayerUnits.SequenceEqual([f.Ally]), "天降神兵部署失败应中止结算");
+        }
+        {
+            var f = Fresh();
+            f.Ally.Star = 5;
+            var pool = Enumerable.Range(1, 3).Select(i => Card(i, "ai")).ToArray();
+            f.Enemy.DiscardPile.AddRange(pool);
+            for (int i = 1; i < DeckState.HandLimit; i++) f.Player.Hand.Add(Card(6));
+            Play(26, f, selection: Choose(pool));
+            Check(f.Enemy.DiscardPile.SequenceEqual(pool) && f.Player.Hand.Count == DeckState.HandLimit &&
+                f.Player.Hand[^1].Definition == pool[0].Definition && f.Player.ExilePile.Count == 2 &&
+                f.Player.ExilePile.All(copy => copy.IsTemporaryCopy && copy.CurrentCost() == 0 && copy.Zone == CardInstance.ZoneKind.Exile),
+                "五星偷天换日应按选择顺序复制，手牌溢出的两个临时副本直接放逐");
+        }
+        {
+            var f = Fresh();
             f.Ally.Star = 4;
             var pool = Enumerable.Range(1,4).Select(i => Card(i,"ai")).ToArray();
             f.Enemy.DiscardPile.AddRange(pool);
@@ -245,6 +316,61 @@ public static class ActiveP0Regression
             foreach (var card in pool.Take(2)) { f.Enemy.DiscardPile.Remove(card); f.Enemy.Hand.Add(card); }
             Play(30, f, selection: Choose(pool[1],pool[0]));
             Check(f.Enemy.Hand.Count == 0 && f.Enemy.DiscardPile.TakeLast(2).SequenceEqual([pool[1],pool[0]]), "釜底抽薪应按序弃置指定的两张手牌");
+            Play(30, f, selection: Choose(pool[0]), reject: true);
+            Check(f.Battle.PendingUndermine("ai") == 0, "所选手牌失效时不可改为预埋釜底抽薪");
+        }
+        {
+            var f = Fresh();
+            Play(30, f);
+            Check(f.Battle.PendingUndermine("ai") == 1 && f.Battle.PendingUndermine("player") == 0,
+                "釜底抽薪应以敌方为预埋目标");
+            f.Ally.Star = 3;
+            Play(30, f, reject: true);
+            f.Enemy.DrawPile.AddRange([Card(2, "ai"), Card(3, "ai"), Card(5, "ai")]);
+            var extra = f.Enemy.Draw().Single();
+            Check(f.Battle.PendingUndermine("ai") == 1 && f.Enemy.Hand.Contains(extra),
+                "重复预埋不能覆盖已锁定的数量，额外抽牌不能提前触发");
+            var opening = f.Enemy.Draw(2);
+            Check(f.Battle.ResolveOpeningUndermine(f.Enemy, opening) == 1 && f.Enemy.Hand.Contains(extra)
+                && opening.Contains(f.Enemy.DiscardPile.Single()) && f.Enemy.Hand.Count == 2,
+                "基础釜底抽薪只能随机弃置本次正常抽到的一张牌");
+            Check(f.Battle.ResolveOpeningUndermine(f.Enemy, opening) == null && f.Enemy.Hand.Count == 2,
+                "预埋结算后不能在补牌或后续回合重复生效");
+        }
+        {
+            var f = Fresh();
+            f.Foe.Star = 3;
+            Play(30, f, ai: true);
+            Play(30, f);
+            f.Foe.Star = 0;
+            f.Player.DrawPile.AddRange([Card(1), Card(2), Card(3)]);
+            var drawn = f.Player.Draw(3);
+            Check(f.Battle.ResolveOpeningUndermine(f.Player, drawn) == 2
+                && f.Player.DiscardPile.Distinct().Count() == 2 && f.Player.Hand.Count == 1
+                && f.Battle.PendingUndermine("ai") == 1, "双方预埋应相互独立，三星出牌锁定两张且不重复抽取");
+            Check(f.Battle.ResolveOpeningUndermine(f.Enemy, []) == 0 && f.Battle.PendingUndermine("ai") == 0,
+                "零抽、满手或拦抽时仍须结清预埋");
+            f.Enemy.DrawPile.Add(Card(5, "ai"));
+            var refill = f.Enemy.Draw();
+            Check(f.Battle.ResolveOpeningUndermine(f.Enemy, refill) == null && f.Enemy.Hand.Count == 1,
+                "正常抽牌被阻止后不可追弃补牌");
+        }
+        {
+            var f = Fresh();
+            f.Ally.Star = 3;
+            Play(30, f);
+            f.Enemy.DrawPile.Add(Card(5, "ai"));
+            var drawn = f.Enemy.Draw();
+            Check(f.Battle.ResolveOpeningUndermine(f.Enemy, drawn) == 1 && f.Enemy.Hand.Count == 0,
+                "三星预埋只抽到一张时应按实际数量弃置");
+            Play(30, f);
+            var guard = new CardInstance(cards["TP-011"], "ai");
+            f.Enemy.Hand.Add(guard);
+            Check(f.Battle.TryPlacePassive("ai", 0, guard) && f.Enemy.SetPassive(guard), "设置敌方弃牌保护失败");
+            var safe = f.Enemy.Draw();
+            Check(safe.Count == 1 && f.Battle.ResolveOpeningUndermine(f.Enemy, safe) == 0
+                && f.Battle.PendingUndermine("ai") == 0 && f.Enemy.Hand.Contains(safe[0]),
+                "弃牌保护应使本次预埋失效且不能顺延");
         }
         {
             var f = Fresh();

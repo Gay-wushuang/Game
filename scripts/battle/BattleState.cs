@@ -35,6 +35,11 @@ public sealed class BattleState
     public Dictionary<string, int> RuntimeInts { get; } = new(StringComparer.Ordinal);
     public Dictionary<string, string> RuntimeStrings { get; } = new(StringComparer.Ordinal);
     public HashSet<string> RuntimeFlags { get; } = new(StringComparer.Ordinal);
+
+    // 囚笼约束整方，后部署的英雄也受限。阶段结束后，蓄势等自动结算不受影响。
+    public bool HeroActionsRestricted(string owner) => RuntimeFlags.Contains($"restrict_hero_actions:{owner}");
+    public void RestrictHeroActions(string owner) => RuntimeFlags.Add($"restrict_hero_actions:{owner}");
+    public void EndBattlePhase(string owner) => RuntimeFlags.Remove($"restrict_hero_actions:{owner}");
     public BattleOutcome Outcome { get; private set; } = BattleOutcome.Playing;
     public bool IsFinished => Outcome != BattleOutcome.Playing;
     private readonly UnitState?[] _playerSlotUnits = new UnitState?[5];
@@ -203,6 +208,15 @@ public sealed class BattleState
         return index < PassiveGateCapacity ? index : -1;
     }
 
+    // 同一方的多张替身术共用一次机会。已设伏的那张被揭穿后，仍能换另一张再设。
+    public string PassiveLimitError(CardInstance card)
+    {
+        if (card.Definition.handler_key != "SUBSTITUTION") return "";
+        if (RuntimeFlags.Contains($"substitution_used:{card.OwnerId}")) return "本局已发动过替身术";
+        return Passives.Any(p => p.OwnerId == card.OwnerId && p.Card.Definition.handler_key == "SUBSTITUTION")
+            ? "己方战门中已有替身术" : "";
+    }
+
     /// <summary>
     /// 完整验证并放置被动锦囊。先验证所有条件，再提交状态。
     /// 验证手牌、阵营和独立战门。存档恢复使用 RestorePassive，保留已有的状态和计数。
@@ -214,6 +228,8 @@ public sealed class BattleState
         if (card.Definition.card_kind != CardDefinition.CardKind.Passive) { error = "该锦囊不是被动类型"; return false; }
         if (ownerId is not ("player" or "ai") || card.OwnerId != ownerId) { error = "锦囊归属与放置阵营不匹配"; return false; }
         if (!card.CanPlay) { error = "该锦囊尚在冷却中"; return false; }
+        error = PassiveLimitError(card);
+        if (error.Length != 0) return false;
         if (Passives.Any(placed => placed.Card.InstanceId == card.InstanceId)) { error = "该锦囊已在战门中"; return false; }
         
         // 验证卡在对应Deck的Hand中
@@ -243,6 +259,27 @@ public sealed class BattleState
 
     public void RemovePassive(CardInstance card) => Passives.RemoveAll(placed => placed.Card == card);
     public bool PreventsDiscard(string ownerId) => Passives.Any(placed => placed.OwnerId == ownerId && placed.Card.Definition.handler_key == "PREVENT_DISCARD");
+
+    public int PendingUndermine(string targetOwnerId) => RuntimeInts.GetValueOrDefault($"undermine:{targetOwnerId}");
+    internal bool TryArmUndermine(string targetOwnerId, int count) => RuntimeInts.TryAdd($"undermine:{targetOwnerId}", count);
+
+    // 仅由每回合的正常抽牌窗口调用。即使没抽到牌也消耗预埋，额外抽牌和补牌不进入此处。
+    // null 表示没有预埋，0 表示本次预埋已失效。
+    internal int? ResolveOpeningUndermine(DeckState target, IReadOnlyList<CardInstance> drawn)
+    {
+        if (!RuntimeInts.Remove($"undermine:{target.OwnerId}", out int count)) return null;
+        if (drawn.Count == 0 || PreventsDiscard(target.OwnerId)) return 0;
+        var available = drawn.Where(target.Hand.Contains).ToList();
+        int amount = Math.Min(count, available.Count);
+        for (int i = 0; i < amount; i++)
+        {
+            int index = Random.Next(available.Count);
+            target.Discard(available[index]);
+            available.RemoveAt(index);
+        }
+        return amount;
+    }
+
     public IEnumerable<PlacedPassive> MatchingPassives(string ownerId, string eventKey)
     {
         // 复活先于最终防线。揭穿按设置时间选择一张，战门补位后槽号不代表先后。
@@ -259,6 +296,29 @@ public sealed class BattleState
     public void IncreaseNextActiveCost(string ownerId, int amount) =>
         RuntimeInts[$"next_active_cost:{ownerId}"] = NextActiveCostIncrease(ownerId) + amount;
     public void ConsumeNextActiveCostIncrease(string ownerId) => RuntimeInts.Remove($"next_active_cost:{ownerId}");
+
+    // 支付前只报价。效果可能修改行动点、免费次数或刷新连环计，结算后不能再从牌面倒推。
+    internal readonly record struct CardPrice(int Pay, bool SpendChain = false, bool DrawAfter = false);
+    internal CardPrice QuoteCardCost(CardInstance card, string owner, int ap, bool free, bool upgradedCurse)
+    {
+        int cost = card.CurrentCost(ap, DefaultActionPoints);
+        var definition = card.Definition;
+        if (definition.cost_mode is "VARIABLE_AP" or "ALL_CURRENT") return new(cost);
+        if (definition.card_kind != CardDefinition.CardKind.Active) return new(free ? 0 : cost);
+        if (definition.handler_key == "BACKLASH_CURSE" && upgradedCurse && card.RuntimeCostOverride < 0) cost++;
+        int beforeChain = free ? 0 : Math.Max(0, cost + NextActiveCostIncrease(owner));
+        int reduction = RuntimeInts.GetValueOrDefault($"chain:{owner}");
+        return new(Math.Max(0, beforeChain - reduction), reduction > 0, reduction > 0 && beforeChain == 0);
+    }
+
+    internal void CommitActiveCost(string owner, CardPrice price, bool renewedChain)
+    {
+        RuntimeFlags.Remove($"mirage_fee:{owner}");
+        ConsumeNextActiveCostIncrease(owner);
+        if (!price.SpendChain || renewedChain) return;
+        RuntimeInts.Remove($"chain:{owner}");
+        RuntimeInts.Remove($"chain_keep:{owner}");
+    }
 
     public void AdvanceTurn()
     {
@@ -288,7 +348,7 @@ public sealed class BattleState
             if (!unit.Alive) continue;
             unit.Hp = 0;
             foreach (var target in side.Where(target => target.Alive && target.CountsForOutcome))
-                DamageResolution.Apply(new(unit, target, null, damage, "RABBIT_EXPLOSION"), DamageResolution.ModifyNormalDamage(target, damage));
+                DamageResolution.Apply(new(unit, target, null, damage, "RABBIT_EXPLOSION"), DamageResolution.ModifyNormalDamage(target, damage, Turn));
         }
     }
     private static void ReturnTemporaryCards(DeckState current, DeckState original)

@@ -42,7 +42,7 @@ public partial class ProgressionSmoke : Node
         var recruit = cards.Where(card => card.card_kind == CardDefinition.CardKind.Active && !owned.Contains(card.id.ToString()))
             .OrderBy(PlayerProgress.CardPrice).First();
         var recruitId = recruit.id.ToString();
-        var deck = new DeckPreset { Name = "补给烟测", CardIds = [..starter.CardIds] };
+        var deck = new DeckPreset { Name = "补给烟测", CardIds = [..starter.CardIds], HeroIds = [..starter.HeroIds] };
         var removed = cards.First(card => starter.CardIds.Contains(card.id.ToString()) && card.card_kind == recruit.card_kind);
         deck.CardIds.Remove(removed.id.ToString());
         deck.CardIds.Add(recruitId);
@@ -52,6 +52,8 @@ public partial class ProgressionSmoke : Node
         AddChild(shop);
         await Frame();
         Press(Find<Button>(shop, $"Offer_{recruit.design_code}"));
+        var rules = Find<RichTextLabel>(shop, "RecruitRules").GetParsedText();
+        Check(rules.Contains("行动点") && rules.Contains("关键词"), "招募详情缺少费用或完整规则的关键词");
         Press(Find<Button>(shop, "PurchaseButton"));
         var confirm = shop.GetNode<ConfirmationDialog>("RecruitConfirm");
         Check(confirm.Visible, "招募没有弹出确认窗口");
@@ -65,6 +67,7 @@ public partial class ProgressionSmoke : Node
         Check(!PlayerProgress.TryRecruit(expensive.id.ToString(), cards, out _) &&
             PlayerProgress.Read().Supplies == afterRecruit, "余额不足时仍可招募或扣费");
         Check(DeckPresetStore.Save(deck, cards) && DeckPresetStore.All(cards).Any(preset => preset.CardIds.Contains(recruitId)), "已招募卡无法编入卡组");
+        CheckTeams(cards, starter);
         shop.QueueFree();
         await Frame();
 
@@ -81,6 +84,9 @@ public partial class ProgressionSmoke : Node
         var lab = GD.Load<PackedScene>("res://scenes/lab_ui.tscn").Instantiate<LabUi>();
         AddChild(lab);
         await Frame();
+        Press(Find<Button>(lab, "Hero8"));
+        Check(Find<Button>(lab, "Hero8").ButtonPressed && !Find<Button>(lab, "Hero1").ButtonPressed, "研发页面无法切换到第八名英雄");
+        Press(Find<Button>(lab, "Hero1"));
         Press(Find<Button>(lab, "Research_assault"));
         var researchDialog = lab.GetNode<ConfirmationDialog>("ResearchConfirm");
         Check(researchDialog.Visible, "研发没有弹出确认窗口");
@@ -106,6 +112,8 @@ public partial class ProgressionSmoke : Node
 
         StoryRun.StartTraining();
         BattleScenarioSession.Clear();
+        GameSaveManager.SelectedHeroIds.Clear();
+        GameSaveManager.SelectedHeroIds.AddRange(["hero_role_1", "hero_role_5", "hero_role_7", "hero_role_6"]);
         await CheckActualHeroDeployment(hero, expectedShield: 16);
         Check(StoryRun.OpenSlot(1) && StoryRun.SelectStage(1), "无法创建研发验证用故事档案");
         await CheckActualHeroDeployment(hero, expectedShield: 16);
@@ -115,20 +123,43 @@ public partial class ProgressionSmoke : Node
         });
         await CheckActualHeroDeployment(hero, expectedShield: 0);
         BattleScenarioSession.Clear();
+        GameSaveManager.SelectedHeroIds.Clear();
         CheckLegacyMigration(cards, deck);
         GD.Print("[PASS] 招募、卡组所有权、奖励幂等、研发付费消耗和独占配置");
+    }
+
+    private static void CheckTeams(CardDefinition[] cards, DeckPreset starter)
+    {
+        string[] original = ["hero_role_1", "hero_role_2", "hero_role_3", "hero_role_4"];
+        string[] alternate = ["hero_role_6", "hero_role_4", "hero_role_8", "hero_role_5"];
+        Check(starter.HeroIds.SequenceEqual(original), "新手初始编队与旧版不一致");
+        var custom = DeckPresetStore.All(cards).Single(preset => preset.Id != DeckPresetStore.StarterId);
+        custom.HeroIds = [..alternate];
+        Check(DeckPresetStore.Save(custom, cards) && DeckPresetStore.Use(custom.Id, cards) &&
+            DeckPresetStore.Active(cards).HeroIds.SequenceEqual(alternate), "自组编队未随卡组保存或读取顺序变化");
+        Check(!DeckPresetStore.Use(custom.Id, cards, [..alternate, original[0]]) &&
+            !DeckPresetStore.Use(custom.Id, cards, [..alternate.Take(3)]) &&
+            !DeckPresetStore.Use(custom.Id, cards, [..alternate.Take(3), alternate[1]]) &&
+            !DeckPresetStore.Use(custom.Id, cards, [..alternate.Take(3), "absent_hero"]) &&
+            DeckPresetStore.Active(cards).HeroIds.SequenceEqual(alternate), "无效编队污染了已保存的阵容");
+        Check(DeckPresetStore.Use(starter.Id, cards) && DeckPresetStore.Active(cards).HeroIds.SequenceEqual(original) &&
+            DeckPresetStore.Use(starter.Id, cards, alternate) && DeckPresetStore.Active(cards).HeroIds.SequenceEqual(alternate) &&
+            DeckPresetStore.Use(starter.Id, cards, original), "初始卡组的阵容没有独立保存");
     }
 
     private static void CheckLegacyMigration(CardDefinition[] cards, DeckPreset deck)
     {
         var oldFolder = Path.Combine(PlayerDataFile.Folder, "legacy");
-        var oldDeck = new DeckPreset { Id = "legacy_grandfathered", Name = deck.Name, CardIds = deck.CardIds };
+        var oldDeck = new { Id = "legacy_grandfathered", deck.Name, deck.CardIds };
         System.Environment.SetEnvironmentVariable("RULE_EVOLUTION_PROFILE_PATH", oldFolder);
         Check(PlayerDataFile.Write(Path.Combine(oldFolder, "decks.json"), new { ActiveId = oldDeck.Id, Presets = new[] { oldDeck } }),
             "无法建立用于迁移测试的旧卡组");
         Check(StoryRun.OpenSlot(1) && StoryRun.SelectStage(1) &&
             StoryRun.RecordOutcome(BattleOutcome.PlayerVictory, 3, 30).Saved && StoryRun.CopySlot(1, 2), "无法建立用于迁移测试的旧故事档案");
-        Check(DeckPresetStore.Active(cards).Id == oldDeck.Id, "旧卡组在初次迁移时不可使用");
+        var migrated = DeckPresetStore.Active(cards);
+        Check(migrated.Id == oldDeck.Id && migrated.CardIds.SequenceEqual(oldDeck.CardIds) &&
+            migrated.HeroIds.SequenceEqual(["hero_role_1", "hero_role_2", "hero_role_3", "hero_role_4"]),
+            "没有编队字段的旧卡组应保留原锦囊和初始四人");
         Check(PlayerProgress.EnsureProfile() && PlayerProgress.Read().Supplies == PlayerProgress.StartingSupplies + 18, "旧故事多档案录入了重复首通奖励");
         Check(DeckPresetStore.Delete(oldDeck.Id) && DeckPresetStore.IsPlayable(cards, oldDeck.CardIds),
             "移除旧卡组后错误地收回了已迁移锦囊");
@@ -140,6 +171,10 @@ public partial class ProgressionSmoke : Node
         var arena = GD.Load<PackedScene>("res://scenes/training_arena.tscn").Instantiate<TrainingArena>();
         AddChild(arena);
         await Frame();
+        var opening = arena.CaptureSave();
+        Check(opening.PlayerHeroBagIds.SequenceEqual(GameSaveManager.SelectedHeroIds), "普通训练或关卡没有带入所选编队");
+        if (BattleScenarioSession.Current != null || StoryRun.CurrentStage != null)
+            Check(opening.EnemyHeroBagIds.Count == 0 && opening.EnemySlots.Any(slot => slot != null), "怪物关卡被错误替换成镜像阵容");
         Press(arena.GetNode<Button>("%HeroBag"));
         var choice = arena.GetNode<Container>("%HeroList").GetChildren().OfType<Button>()
             .First(button => button.Text.Contains(hero.display_name, StringComparison.Ordinal));

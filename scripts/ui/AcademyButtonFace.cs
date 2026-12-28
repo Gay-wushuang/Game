@@ -4,14 +4,14 @@ using Godot;
 public partial class AcademyButtonFace : StyleBox
 {
     internal Color Fill, Accent;
-    internal bool Focus, Pressed, Primary, Disabled, MenuIcon;
+    internal bool Focus, Pressed, Primary, Disabled, MenuIcon, Hud;
 
     public override void _Draw(Rid canvas, Rect2 rect)
     {
         float w = rect.Size.X, h = rect.Size.Y;
         if (w < 24 || h < 20) return;
         var ink = AcademyStyle.Ink;
-        var edge = Mathf.Min(Mathf.Round(h * .065f), 4);
+        var edge = Hud ? 2 : Mathf.Clamp(Mathf.Round(h * .06f), 2, 4);
         var cut = Mathf.Min(Mathf.Round(h * .16f), w >= 190 && h <= 140 ? 14 : 6);
         var inset = rect.Position + new Vector2(0, Pressed ? 2 : 0);
         Vector2[] Trapezoid(float d) =>
@@ -21,7 +21,8 @@ public partial class AcademyButtonFace : StyleBox
         ];
         if (Focus)
         {
-            var outline = Trapezoid(1);
+            var outline = Trapezoid(2);
+            RenderingServer.CanvasItemAddPolyline(canvas, [..outline, outline[0]], [ink], 4, true);
             RenderingServer.CanvasItemAddPolyline(canvas, [..outline, outline[0]], [AcademyStyle.Gold], 2, true);
             return;
         }
@@ -34,7 +35,7 @@ public partial class AcademyButtonFace : StyleBox
         RenderingServer.CanvasItemAddPolygon(canvas, Trapezoid(0), [ink]);
         var face = Trapezoid(edge);
         RenderingServer.CanvasItemAddPolygon(canvas, face, [Fill]);
-        var stripe = Vector2.Right * (h < 48 ? 4 : 6);
+        var stripe = Vector2.Right * (Hud ? 3 : h < 48 ? 4 : 6);
         RenderingServer.CanvasItemAddPolygon(canvas, [face[0], face[0]+stripe, face[3]+stripe, face[3]], [Accent]);
         if (MenuIcon)
         {
@@ -48,6 +49,16 @@ public partial class AcademyButtonFace : StyleBox
                 [a, a + Vector2.Right * 6, b + Vector2.Right * 6, b], [ink]);
         }
         if (Disabled) return;
+
+        if (Hud)
+        {
+            // Keep the upper edge light and the lower facet clear of the icon and lettering.
+            var a = face[0] + stripe;
+            RenderingServer.CanvasItemAddLine(canvas, a, face[1], new Color(AcademyStyle.Paper, .25f), 1, false);
+            var b = face[2];
+            RenderingServer.CanvasItemAddPolygon(canvas, [face[3]+stripe, b+new Vector2(.8f,-5), b], [new Color(ink, .23f)]);
+            return;
+        }
 
         // A folded lower edge and two pen strokes follow the end-turn control.
         var fade = new Color(ink, Primary ? .17f : .26f);

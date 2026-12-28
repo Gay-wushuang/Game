@@ -77,7 +77,7 @@ public partial class BattleUiSmoke : Node
         MovePointer(viewport, heroBagButton.GetGlobalRect().GetCenter());
         await Delay(.26);
         Check(roster.IsVisibleInTree()
-            && roster.GetChildren().OfType<HeroReserveButton>().Count(button => !button.Disabled) == arena.content.heroes.Count,
+            && roster.GetChildren().OfType<HeroReserveButton>().Count(button => !button.Disabled) == TrainingContent.TeamSize,
             "移入待命入口后未展开全部可部署英雄");
         Check(gate.GetGlobalRect().End.Y <= heroBagButton.GlobalPosition.Y && heroBagButton.GetGlobalRect().End.Y <= roster.GlobalPosition.Y
             && roster.GetParent<ScrollContainer>().GetGlobalRect().End.Y <= resourceDock.GlobalPosition.Y,
@@ -130,6 +130,9 @@ public partial class BattleUiSmoke : Node
         Check(arena.RequiresHeroDeployment(), "首回合有英雄牌且有空位时未强制部署");
         arena.GetNode<Button>("%EndTurnButton").EmitSignal(Button.SignalName.Pressed); await Frame();
         Check(arena.GetNode<Label>("%Title").Text.Contains("第 1 回合") && arena.GetNode<Label>("%Status").Text.Contains("必须先部署"), "未部署英雄仍可结束回合");
+        var cue = arena.GetNode<Label>("%Status");
+        Check(cue.Size.X < viewport.Size.X * .5f && !cue.GetGlobalRect().Intersects(arena.GetNode<Button>("%BattleInfo").GetGlobalRect()),
+            "短提示底色应贴合文字且避开战况按钮");
         var heroBag = (List<HeroCardInstance>)GetPrivate(arena, "_heroBag")!;
         heroBag.Clear(); Check(!arena.RequiresHeroDeployment(), "英雄牌为空时没有豁免强制部署");
         arena.ResetTraining(); await Frame();
@@ -150,6 +153,13 @@ public partial class BattleUiSmoke : Node
             !detail.GetGlobalRect().Intersects(enemyRow.GetGlobalRect()) &&
             detail.GetGlobalRect().End.X < firstCard.GlobalPosition.X,
             "选牌详情应暂代牌堆，不能挡住敌方末格或手牌");
+        var toggleRules = detail.FindChildren("ToggleCardRules", "Button", true, false).OfType<Button>().Single();
+        string summary = detailText.Text;
+        Check(toggleRules.IsVisibleInTree() && toggleRules.Text == "完整规则", "预览应先显示简明要点");
+        toggleRules.EmitSignal(Button.SignalName.Pressed); await Frame();
+        Check(toggleRules.Text == "返回要点" && detailText.Text != summary, "未切换至完整规则");
+        toggleRules.EmitSignal(Button.SignalName.Pressed); await Frame();
+        Check(detailText.Text == summary, "返回要点时卡牌正文或费用丢失");
         PressKey(viewport, Key.Escape); await Frame();
         Check(resourceDock.Visible && !detail.Visible && rightPanel.Mode == BattleRightSidebar.RightPanelMode.CommanderOverview, "取消选择未恢复指挥官总览");
 
@@ -165,6 +175,13 @@ public partial class BattleUiSmoke : Node
         allies[0].Activate(); await Frame();
         var contextSkill = allies[0].GetNode<Button>("%ContextSkillButton");
         Check(contextSkill.Visible, "选择我方英雄后技能上下文动作没有出现");
+        contextSkill.EmitSignal(Button.SignalName.Pressed); await Frame();
+        var skills = arena.GetNode<AcceptDialog>("%SkillDialog");
+        Check(skills.Visible && skills.Title.Contains(allies[0].Unit!.Name)
+            && arena.GetNode<VBoxContainer>("%SkillList").GetChildren().OfType<Button>().Any(option =>
+                option.Text.Contains(arena.content.heroes[0].FirstSkillAt(allies[0].Unit!.Star))), "技能选项缺少英雄或当前星级描述");
+        skills.Hide(); await Frame();
+        Check(!arena.GetChildren().OfType<CanvasLayer>().Any(layer => layer.Name == "DialogShade"), "关闭技能窗口后遮罩未收回");
         battlefield.EmitSignal(Control.SignalName.GuiInput, new InputEventMouseButton { Position = battlefield.GlobalPosition + battlefield.Size / 2f, ButtonIndex = MouseButton.Left, Pressed = true }); await Frame();
         Check(!contextSkill.Visible && rightPanel.Mode == BattleRightSidebar.RightPanelMode.CommanderOverview, "左键空白没有取消英雄选择、预览或详情");
         Check(!allies[0].DisplayText.Contains("等待部署") && !enemies[1].DisplayText.Contains("等待敌方部署"), "空战位仍显示重复等待说明");
@@ -191,7 +208,8 @@ public partial class BattleUiSmoke : Node
         turnControl.SetDisabled(false);
         turnControl.SetActionPoints(BattleState.DefaultActionPoints, BattleState.DefaultActionPoints, false);
         SetPrivate(arena, "_ap", 0); arena.RefreshAll(); await Frame();
-        Check(turnControl.Current == 0 && turnControl.Suggested, "AP归零后TurnControl没有进入提示态");
+        Check(turnControl.Current == 0 && !turnControl.Suggested && contextSkill.Visible && !contextSkill.Disabled,
+            "AP归零但仍有免费技能时，应显示技能入口并暂停结束回合提示");
         SetPrivate(arena, "_ap", BattleState.DefaultActionPoints); arena.RefreshAll(); await Frame();
 
         var allyCard = new CardInstance(arena.content.cards.First(card => card.target_kind == CardDefinition.TargetKind.AllyHero));
@@ -229,6 +247,14 @@ public partial class BattleUiSmoke : Node
         Check(Mathf.IsEqualApprox(hoverCard.Rotation, 0, .01f) && Mathf.IsEqualApprox(hoverCard.Scale.X, HandFan.HoverScale, .01f), "Hover未回正并放大到约202×256");
         hoverCard.EmitSignal(Control.SignalName.MouseExited); await Delay(.2);
         Check(Mathf.IsEqualApprox(hoverCard.Scale.X, 1, .01f), "Hover结束后卡牌未平滑回位");
+        fan.SetDeploying(false);
+        var crowded = fan.GetChildren().OfType<Control>().ToArray();
+        var battlePositions = crowded.Select(card => card.GetTransform()).ToArray();
+        hoverCard.EmitSignal(Control.SignalName.MouseEntered);
+        fan.SetSelected(3);
+        await Delay(.2);
+        Check(crowded.Select(card => card.GetTransform()).SequenceEqual(battlePositions),
+            "八张战斗手牌在悬停或选中时挪动了原有牌位");
 
         var battle = (BattleState)GetPrivate(arena, "_battle")!;
         battle.SetReserveHeroCount("player", 0);

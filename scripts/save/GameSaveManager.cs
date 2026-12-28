@@ -11,6 +11,7 @@ public partial class GameSaveManager : Node
     private const string SaveDirectory = "user://saves";
     public static GameSaveManager Instance { get; private set; } = null!;
     public static List<string> SelectedDeckIds { get; } = [];
+    public static List<string> SelectedHeroIds { get; } = [];
     public BattleSave? PendingSave { get; set; }
     public int PendingLoadSlot { get; set; }
     public bool SavingBecauseFull { get; set; }
@@ -134,6 +135,10 @@ public sealed class BattleSave
     public string FreeCardId { get; set; } = "";
     public bool CancelNextEnemyEffect { get; set; }
     public List<string> SelectedDeckIds { get; set; } = [];
+    // 对局最初的完整编队。待命区会随部署、死亡和离场变化，不能用于重开。
+    public List<string> SelectedHeroIds { get; set; } = [];
+    // 自由训练的对局内重开沿用初始对手。旧档和镜像队伍为空。
+    public List<string> TrainingOpponentIds { get; set; } = [];
     public List<string> PlayerHeroBagIds { get; set; } = [];
     public List<string> EnemyHeroBagIds { get; set; } = [];
     public List<UnitSave?> PlayerSlots { get; set; } = [];
@@ -176,6 +181,7 @@ public sealed class CardSave
 
 public sealed class UnitSave
 {
+    public Dictionary<int, StarReward>? StarRewards { get; set; }
     public string DefinitionId { get; set; } = "";
     public string Name { get; set; } = "";
     public string Type { get; set; } = "";

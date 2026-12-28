@@ -6,7 +6,7 @@ public partial class HeroBookmark : Control
 {
     private const int Width = 200, Height = 44;
     private static readonly Color Ink = BattleDecoration.Ink, Mint = BattleDecoration.Ally,
-        Paper = new("f8dfaa"), Fold = new("c4804d"), Muted = new("a5a9b1");
+        Paper = new("f8dfaa"), Fold = new("c4804d"), Muted = AcademyStyle.Muted;
 
     private Button _tab = null!;
     private ScrollContainer _roster = null!;
@@ -67,6 +67,8 @@ public partial class HeroBookmark : Control
         _available = available;
         _blocked = blocked;
         _tab.Text = $"待命英雄   {count}";
+        _tab.MouseDefaultCursorShape = available && !blocked && !_tab.Disabled
+            ? CursorShape.PointingHand : CursorShape.Arrow;
         _tab.TooltipText = available ? "" : "本回合暂无可部署的英雄";
         if (!available || blocked) Collapse();
         else if (Expanded) SetPull(_amount);
@@ -136,22 +138,26 @@ public partial class HeroBookmark : Control
     public override void _Draw()
     {
         if (Size.X <= 0 || Size.Y <= 0) return;
-        var accent = _available && !_blocked ? Mint : Muted;
-        var edge = _tab.HasFocus() || Expanded ? accent : Fold;
+        var active = _available && !_blocked && !_tab.Disabled;
+        var accent = active ? Mint : Muted;
+        var fold = active ? Fold : new Color("75859c");
+        var edge = Expanded ? accent : fold;
         var pull = Mathf.Round(8 * _amount);
         DrawSetTransform(new Vector2(pull - 8, 0), 0, Size / new Vector2(Width, Height));
         // A swallowtail cut into the kraft cover, with a darker folded lower edge.
         DrawColoredPolygon([new(1,5),new(201,1),new(188,23),new(199,43),new(0,44)],Ink);
         DrawColoredPolygon([new(3,6),new(196,3),new(184,23),new(194,40),new(2,42)],edge);
-        DrawColoredPolygon([new(3,6),new(192,4),new(177,21),new(187,35),new(2,37)],Paper);
-        DrawColoredPolygon([new(174,22),new(192,4),new(184,23),new(194,40)],Fold);
+        DrawColoredPolygon([new(3,6),new(192,4),new(177,21),new(187,35),new(2,37)],active ? Paper : Muted);
+        DrawColoredPolygon([new(174,22),new(192,4),new(184,23),new(194,40)],fold);
         DrawColoredPolygon([new(10,1),new(43,1),new(39,44),new(25,36),new(7,45)],Ink);
         DrawColoredPolygon([new(13,4),new(40,4),new(37,39),new(25,32),new(10,40)],accent);
         DrawColoredPolygon([new(26,8),new(29,16),new(36,19),new(28,21),new(24,30),
             new(21,22),new(14,19),new(23,16)],Ink);
-        DrawString(_display, new(47,29), "待命英雄", HorizontalAlignment.Left, -1, 20, Ink);
+        DrawString(_display, new(47,28), "待命英雄", HorizontalAlignment.Left, -1, 19, Ink);
         DrawColoredPolygon([new(133,7),new(169,7),new(165,34),new(129,34)],Ink);
         DrawString(_display, new(130,28), _count.ToString(), HorizontalAlignment.Center, 38, 20, accent);
+        if (active && _tab.HasFocus(true))
+            DrawPolyline([new(9,4),new(199,2),new(187,23),new(197,42),new(9,43),new(9,4)], AcademyStyle.Gold, 2, true);
         if (Expanded)
             DrawColoredPolygon([new(76,39),new(113,39),new(94,48)],accent);
     }

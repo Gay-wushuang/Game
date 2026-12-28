@@ -74,7 +74,8 @@ internal sealed class PvpMatch : IDisposable
     {
         var allowed = Presets.SelectMany(preset => preset.Cards).ToHashSet();
         var values = heroes.OrderBy(hero => hero.id.ToString(), StringComparer.Ordinal)
-            .Select(hero => $"{hero.id}:{hero.max_hp}:{hero.attack}:{(int)hero.hero_type}:{hero.initial_star}")
+            .Select(hero => $"{hero.id}:{hero.max_hp}:{hero.attack}:{(int)hero.hero_type}:{hero.initial_star}:{string.Join(",", hero.star_attack_choices)}")
+            .Prepend("star-rewards-v1")
             .Concat(cards.Where(card => allowed.Contains(card.design_code)).OrderBy(card => card.design_code, StringComparer.Ordinal)
                 .Select(card => $"{card.id}:{card.action_cost}:{card.target_key}:{card.rules_text}:{FileAccess.GetSha256(card.lua_script)}"));
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join("\n", values))));
@@ -167,6 +168,7 @@ internal sealed class PvpMatch : IDisposable
             Started && other.Reserve != null,
             Started ? side.Deck.Hand.Select(card => new PvpCardView(card.InstanceId, card.Definition.id.ToString(), Cost(seat, card),
                 playing && card.CanPlay && Cost(seat, card) <= ap &&
+                (card.Definition.handler_key != "UNDERMINE" || other.Deck.Hand.Count > 0 || _battle.PendingUndermine(other.Deck.OwnerId) == 0) &&
                 (card.Definition.card_kind != CardDefinition.CardKind.Passive || GateCount(seat) < GateCapacity))).ToArray() : [],
             _battle.Passives.Where(card => card.OwnerId == Owner(seat)).Select(card => card.Card.Definition.id.ToString()).ToArray(),
             other.Deck.Hand.Count, GateCount(Other(seat)), side.Wins, other.Wins, _resultReason, _log.ToArray());
@@ -242,7 +244,7 @@ internal sealed class PvpMatch : IDisposable
 
     private int Hit(UnitState source, UnitState target, int rawDamage, bool stealth)
     {
-        var damage = DamageResolution.ModifyNormalDamage(target, rawDamage);
+        var damage = DamageResolution.ModifyNormalDamage(target, rawDamage, Round);
         if (damage <= 0 || !target.Alive) return 0;
         var request = new DamageRequest(source, target, null, rawDamage);
         return (stealth ? DamageResolution.Apply(request, damage) : ApplyDamage(request, damage)).FinalHpDamage;
@@ -303,25 +305,25 @@ internal sealed class PvpMatch : IDisposable
             return Fail("请选择存活的合法目标。", out error);
         if (definition.handler_key == "STAR_UP" && target?.Star >= 6) return Fail("该英雄已达到最高星级。", out error);
         var source = kind == CardDefinition.TargetKind.AllyHero ? target : _sides[seat].Units.FirstOrDefault(unit => unit?.Alive == true);
-        cost = Cost(seat, card, source);
+        var price = Quote(seat, card, source);
+        cost = price.Pay;
         if (cost > Ap(seat)) return Fail($"该英雄使用此牌需要 {cost} AP。", out error);
         var oldStar = target?.Star ?? 0;
+        var opposingDeck = _sides[Other(seat)].Deck;
+        bool preempt = definition.handler_key == "UNDERMINE" && opposingDeck.Hand.Count == 0;
+        if (preempt && _battle.PendingUndermine(opposingDeck.OwnerId) > 0) return Fail("敌方已有待结算的釜底抽薪。", out error);
         if (!Resolve(seat, card, source, target)) return Fail("卡牌效果未能结算。", out error);
         SetAp(seat, Ap(seat) - cost);
         deck.FinishPlayedCard(card);
         var owner = Owner(seat);
-        if (definition.handler_key != "CHAIN_SCHEME" && _battle.RuntimeInts.Remove(Chain + owner))
-        {
-            _battle.RuntimeInts.Remove("chain_keep:" + owner);
-            if (card.CurrentCost(Ap(seat), BattleState.DefaultActionPoints) <= 0) DrawCards(seat, 1);
-        }
+        _battle.CommitActiveCost(owner, price, definition.handler_key == "CHAIN_SCHEME");
+        if (price.DrawAfter) DrawCards(seat, 1);
         if (definition.handler_key == "STAR_UP" && target != null && target.Star > oldStar && target.Definition is HeroDefinition hero)
         {
-            var starIndex = target.Star - 1;
-            target.Attack += hero.star_attack_choices[starIndex];
-            if (target.Star == 6) target.Type = "无职业";
+            target.GrantStarReward(hero.star_attack_choices[target.Star - 1], 0);
         }
-        Log(seat, $"使用「{definition.display_name}」");
+        Log(seat, preempt ? $"预埋「釜底抽薪」，对手下回合正常抽牌后随机弃 {_battle.PendingUndermine(opposingDeck.OwnerId)} 张新牌"
+            : $"使用「{definition.display_name}」");
         error = "";
         return true;
     }
@@ -395,7 +397,9 @@ internal sealed class PvpMatch : IDisposable
         Trigger(Other(seat), new() { EventKey = "ENEMY_TURN_STARTED", SubjectOwnerId = Owner(seat) });
         Trigger(seat, new() { EventKey = "ALLY_TURN_STARTED" });
         Trigger(seat, new() { EventKey = "NEXT_ALLY_TURN_STARTED" });
-        DrawCards(seat, HandDraw);
+        var drawn = DrawCards(seat, HandDraw);
+        if (_battle.ResolveOpeningUndermine(_sides[seat].Deck, drawn) is int discarded)
+            Log(seat, discarded > 0 ? $"受「釜底抽薪」影响，随机弃置 {discarded} 张新牌" : "未抽到可弃的新牌或受弃牌保护，「釜底抽薪」失效");
         Log(seat, $"第 {Round} 轮行动回合开始");
     }
 
@@ -499,14 +503,13 @@ internal sealed class PvpMatch : IDisposable
     private void Synchronize() => _battle.SynchronizeUnits(_sides[0].Units.OfType<UnitState>(), _sides[1].Units.OfType<UnitState>());
     private int GateCount(int seat) => _battle.Passives.Count(card => card.OwnerId == Owner(seat));
     private UnitState? Unit(int seat, int slot) => ValidIndex(slot, 2) && _sides[seat].Units[slot] is { Alive: true } unit ? unit : null;
-    private int Cost(int seat, CardInstance card, UnitState? source = null)
+    private int Cost(int seat, CardInstance card) => Quote(seat, card, null).Pay;
+    private BattleState.CardPrice Quote(int seat, CardInstance card, UnitState? source)
     {
-        var cost = card.CurrentCost(Ap(seat), BattleState.DefaultActionPoints);
-        if (card.Definition.card_kind != CardDefinition.CardKind.Active) return cost;
-        // 选人前显示最低可用费用，提交时按实际使用者的星级复核。
-        if (card.Definition.handler_key == "BACKLASH_CURSE" &&
-            (source != null ? source.Star >= 4 : !_sides[seat].Units.Any(unit => unit is { Alive: true, Star: < 4 }))) cost++;
-        return Math.Max(0, cost - _battle.RuntimeInts.GetValueOrDefault(Chain + Owner(seat)));
+        // 选人前展示可用的最低价，选人后以实际星级复核。
+        bool upgraded = card.Definition.handler_key == "BACKLASH_CURSE" &&
+            (source != null ? source.Star >= 4 : !_sides[seat].Units.Any(unit => unit is { Alive: true, Star: < 4 }));
+        return _battle.QuoteCardCost(card, Owner(seat), Ap(seat), false, upgraded);
     }
     private int Ap(int seat) => seat == 0 ? _battle.PlayerActionPoints : _battle.EnemyActionPoints;
     private void SetAp(int seat, int ap) { if (seat == 0) _battle.PlayerActionPoints = Math.Max(0, ap); else _battle.EnemyActionPoints = Math.Max(0, ap); }

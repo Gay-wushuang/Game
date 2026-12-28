@@ -53,7 +53,13 @@ internal static class AcademyArt
         SizeFlagsVertical = Control.SizeFlags.ShrinkCenter,
     };
 
-    internal static Texture2D Scenery(string name) => GD.Load<Texture2D>($"{Root}backgrounds/{name}.png");
+    // 主菜单、备战与加载页反复交接同一批背景。保持托管引用，避免换场时纹理句柄同时被回收和重新绑定。
+    private static readonly System.Collections.Generic.Dictionary<string, Texture2D> Backgrounds = new();
+    internal static Texture2D Scenery(string name)
+    {
+        if (Backgrounds.TryGetValue(name, out var image) && GodotObject.IsInstanceValid(image)) return image;
+        return Backgrounds[name] = GD.Load<Texture2D>($"{Root}backgrounds/{name}.png");
+    }
 
     internal static TextureRect Background(string name)
     {
@@ -76,6 +82,7 @@ internal static class AcademyArt
 
     internal static string Encounter()
     {
+        if (ReliefSession.Active) return ReliefArt.Landscape(1);
         if (StoryRun.CurrentStage is { } stage) return Chapter(stage.ChapterId);
         if (BattleScenarioSession.Current is { } scenario)
             return scenario.ReturnScene == SceneRouter.Scenes.Arena ? "arena" : "archive";

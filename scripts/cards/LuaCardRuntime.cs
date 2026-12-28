@@ -20,15 +20,17 @@ public sealed class LuaCardRuntime : IDisposable
         if (string.IsNullOrWhiteSpace(path)) { error = "卡牌未配置 lua_script"; return false; }
         using var file = FileAccess.Open(path, FileAccess.ModeFlags.Read);
         if (file == null) { error = $"无法读取 Lua 卡牌脚本：{path}"; return false; }
-        var globals = _state.Get("globals").AsGodotObject();
+        // LuaTable 和校验生成的 LuaFunction 持有对当前 Lua 栈的引用。
+        // 在调用线程内释放临时包装，避免交给终结器线程与下一次绑定同时操作同一状态。
+        using var table = _state.Get("globals");
+        using var globals = table.AsGodotObject();
         if (globals == null) { error = "Lua 沙盒全局表不可用"; return false; }
         var api = new CardApi(context);
         globals.Set("heal_target", Callable.From<int>(amount => { api.HealTarget(amount); }));
         globals.Set("damage_target", Callable.From<int>(amount => { api.DamageTarget(amount); }));
         globals.Set("draw_cards", Callable.From<int>(count => { api.Draw(count); }));
         globals.Set("zero_other_hand_costs", Callable.From(api.ZeroOtherHandCosts));
-        globals.Set("discard_other_hand", Callable.From(() => { api.DiscardOtherHand(); }));
-        globals.Set("discard_opponent_hand", Callable.From<int>(count => { api.DiscardOpponentHand(count); }));
+
         globals.Set("steal_random_opponent_card", Callable.From(() => { api.StealRandomOpponentCard(); }));
         globals.Set("prepay_and_discard_opponent", Callable.From(api.PrepayAllActionPointsAndDiscardOpponent));
         globals.Set("random_cross_attack", Callable.From(api.RandomCrossAttack));
@@ -60,7 +62,7 @@ public sealed class LuaCardRuntime : IDisposable
         globals.Set("resolve_card_effect", Callable.From<string>(api.ResolveCardEffect));
         globals.Set("damage_random_enemy", Callable.From<int>(amount => { api.DamageRandomEnemy(amount); }));
         globals.Set("log_card", Callable.From<string>(context.Log));
-        var result = _state.Call("do_string", file.GetAsText(), path);
+        using var result = _state.Call("do_string", file.GetAsText(), path);
         var resultObject = result.AsGodotObject();
         if (resultObject?.IsClass("LuaError") == true) { error = resultObject.ToString(); return false; }
         return true;
@@ -70,7 +72,8 @@ public sealed class LuaCardRuntime : IDisposable
     {
         error = ""; if (_state == null) { error = "LuaState 不可用"; return false; }
         using var file = FileAccess.Open(path, FileAccess.ModeFlags.Read); if (file == null) { error = $"无法读取：{path}"; return false; }
-        var result = _state.Call("load_string", file.GetAsText(), path); var resultObject = result.AsGodotObject();
+        using var result = _state.Call("load_string", file.GetAsText(), path);
+        using var resultObject = result.AsGodotObject();
         if (resultObject?.IsClass("LuaError") == true) { error = resultObject.ToString(); return false; } return true;
     }
 
@@ -98,7 +101,7 @@ public sealed class LuaCardRuntime : IDisposable
             if output == "" then output = "SANDBOX_OK" end
             return output
             """;
-        var result = _state.Call("do_string", script, "res://tests/lua_sandbox_smoke.lua");
+        using var result = _state.Call("do_string", script, "res://tests/lua_sandbox_smoke.lua");
         var resultStr = result.AsString();
         // 如果任何受限功能可用，则视为沙盒隔离失败
         if (resultStr.Contains("AVAILABLE"))

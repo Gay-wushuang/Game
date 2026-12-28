@@ -11,7 +11,7 @@ public sealed class CardApi(CardExecutionContext context)
         "EXTRA_ATTACK_BUFF", "CONSUME_AP_DRAW_REFUND", "APPLY_GRUDGE", "SELECT_FROM_PILES", "SILENCE",
         "TRUE_DAMAGE", "CANCEL_DAMAGE", "ONGOING_SHIELD", "COUNTER_PASSIVE_SET", "REVIVE_WITH_PENALTY",
         "HARD_CHOICE", "INCREASE_NEXT_COST", "EMERGENCY_DRAW", "CANCEL_DRAW", "REDIRECT_ATTACK",
-        "SKIP_ENEMY_BATTLE_PHASE", "PREVENT_DISCARD", "DRAW_ON_PLACE_AND_NEXT", "GAMBLE_AP",
+        "RESTRICT_HERO_ACTIONS", "PREVENT_DISCARD", "DRAW_ON_PLACE_AND_NEXT", "GAMBLE_AP",
         "COPY_AND_EXPIRE", "SUMMON_DELAYED_RABBIT"
     };
 
@@ -35,7 +35,7 @@ public sealed class CardApi(CardExecutionContext context)
             amount = before.Amount;
         }
         var result = Context.ApplyDamage(new(Context.Source, target, Context.Card, amount, tag, BypassShield: direct),
-            direct ? amount : DamageResolution.ModifyNormalDamage(target, amount));
+            direct ? amount : DamageResolution.ModifyNormalDamage(target, amount, Context.State.Turn));
         if (result.Cancelled) return 0;
         var applied = result.FinalHpDamage;
         Context.State.Events.Publish(new(BattleEvent.AfterDamage) { Source = Context.Source, Target = target, Card = Context.Card, Amount = applied, FinalHpDamage = applied, DamageTag = tag });
@@ -237,12 +237,16 @@ public sealed class CardApi(CardExecutionContext context)
         return fallback;
     }
 
-    private static float ParamFloat(CardDefinition card, string key, float fallback) => card.effect_params.TryGetValue(key, out Godot.Variant value) && value.VariantType == Godot.Variant.Type.Float ? value.AsSingle() : fallback;
+    internal static float ParamFloat(CardDefinition card, string key, float fallback) => card.effect_params.TryGetValue(key, out Godot.Variant value) && value.VariantType == Godot.Variant.Type.Float ? value.AsSingle() : fallback;
 
     internal static int Round(float value) => (int)MathF.Round(value, MidpointRounding.AwayFromZero);
     internal static bool Eligible(UnitState? unit) => unit is { Alive: true, CardTargetable: true, CountsForOutcome: true };
 
     // 付款和动画前检查稳定实例 ID。空的选择事务和没有选择事务的自动结算应区别处理。
+    internal static bool MeetsMinimumAp(CardInstance card, int available) =>
+        card.IsTemporaryCopy || card.Definition.cost_mode is not ("VARIABLE_AP" or "ALL_CURRENT")
+        || available >= Param(card.Definition, "minimum_x", 1);
+
     public static bool ValidateActive(CardExecutionContext c, out string error)
     {
         var card = c.Card.Definition;
@@ -266,7 +270,7 @@ public sealed class CardApi(CardExecutionContext context)
         else if (card.target_kind is CardDefinition.TargetKind.Enemy or CardDefinition.TargetKind.AllyEnemyPair &&
                  (!Eligible(c.Target) || !foes.Contains(c.Target!)))
             error = "请选择一名存活的敌方英雄";
-        else if (card.cost_mode is "VARIABLE_AP" or "ALL_CURRENT" && ap < Param(card, "minimum_x", 1) && !c.Card.IsTemporaryCopy)
+        else if (!MeetsMinimumAp(c.Card, ap))
             error = "至少需要 1 点行动点";
         else if (card.handler_key == "STAR_UP" && c.Target?.Star >= 6)
             error = "该英雄已达到 6 星";
@@ -411,7 +415,7 @@ public sealed class CardApi(CardExecutionContext context)
                 if (Context.Target is { Alive: true } silenced) silenced.CeasefireTurns = Math.Max(silenced.CeasefireTurns, Param(card, "rounds", 2) + 1);
                 break;
             case "TRUE_DAMAGE":
-                if (Context.Target is { Alive: true } victim) DealDamage(victim, Round(victim.MaxHp * ParamFloat(card, "max_hp_ratio", .4f)), "TRUE");
+                if (Context.Target is { Alive: true } victim) DealDamage(victim, Round(victim.MaxHp * ParamFloat(card, "max_hp_ratio", .35f)), "TRUE");
                 break;
             case "ONGOING_SHIELD":
                 foreach (var unit in FriendlyUnits.Where(unit => unit.Alive && unit.CountsForOutcome))
@@ -423,7 +427,7 @@ public sealed class CardApi(CardExecutionContext context)
                 if (Context.Target is { Alive: false, TriggersHeroDeath: true } fallen)
                 {
                     fallen.Hp = Math.Max(1, Round(fallen.MaxHp * ParamFloat(card, "hp_ratio", .4f)));
-                    fallen.Star = Math.Max(0, fallen.Star - Param(card, "star_reduction", 1));
+                    fallen.LowerStarTo(fallen.Star - Param(card, "star_reduction", 1));
                     fallen.DeathHandled = false;
                 }
                 break;
@@ -448,7 +452,8 @@ public sealed class CardApi(CardExecutionContext context)
             case "REDIRECT_ATTACK": RedirectToAdjacent(); break;
             case "COPY_AND_EXPIRE": CopyResolvedCard(); break;
             case "HEAL_CLEANSE": HealTarget(Param(card, "heal", 20)); break;
-            case "CANCEL_PENDING_EFFECT": case "CANCEL_DAMAGE": case "CANCEL_DRAW": case "SKIP_ENEMY_BATTLE_PHASE": Cancel(); break;
+            case "RESTRICT_HERO_ACTIONS": Context.State.RestrictHeroActions(Context.OpponentDeck.OwnerId); break;
+            case "CANCEL_PENDING_EFFECT": case "CANCEL_DAMAGE": case "CANCEL_DRAW": Cancel(); break;
             case "DAMAGE_STAR_ALL": DamageTarget(Param(card, "damage", 15)); break;
             case "APPLY_SHIELD": if (Context.Target is { Alive: true } armored) armored.ShieldPoints += Round(armored.MaxHp * ParamFloat(card, "max_hp_ratio", .2f)); break;
             case "LINK_RESONANCE": if (Context.Source != null && Context.Target != null) { Context.Source.LinkTurns = 1; Context.Target.LinkTurns = 1; } break;
