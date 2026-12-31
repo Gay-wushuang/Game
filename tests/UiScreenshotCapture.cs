@@ -17,23 +17,11 @@ public partial class UiScreenshotCapture : Node
             var output = args.FirstOrDefault(value => value.StartsWith("--output=", StringComparison.Ordinal))?[9..];
             var requestedSize = args.FirstOrDefault(value => value.StartsWith("--size=", StringComparison.Ordinal))?[7..];
             if (string.IsNullOrWhiteSpace(scene) || string.IsNullOrWhiteSpace(output)) throw new InvalidOperationException("需要 --scene= 与 --output= 参数");
-            var storyStage = args.FirstOrDefault(value => value.StartsWith("--story-stage=", StringComparison.Ordinal))?[14..];
-            if (storyStage != null)
+            if (args.Contains("--story"))
             {
-                if (!int.TryParse(storyStage, out var stageId) || StoryRun.FindStage(stageId) == null)
-                    throw new InvalidOperationException($"无效的截图关卡：{storyStage}");
                 profile = Directory.CreateTempSubdirectory("rule-evolution-story-screenshot-");
                 System.Environment.SetEnvironmentVariable(profileVariable, profile.FullName);
-                var save = new CampaignSave { LastStage = stageId, ClearedStages = [..Enumerable.Range(1, stageId - 1)] };
-                if (!PlayerDataFile.Write(Path.Combine(profile.FullName, "campaign_1.json"), save) ||
-                    !StoryRun.OpenSlot(1) || !StoryRun.SelectStage(stageId))
-                    throw new InvalidOperationException("未能建立指定关卡的截图用档案");
-            }
-            else if (args.Contains("--story"))
-            {
-                if (string.IsNullOrWhiteSpace(originalProfile))
-                    throw new InvalidOperationException("--story 截图需要单独的 RULE_EVOLUTION_PROFILE_PATH");
-                if (!StoryRun.OpenSlot(1) || !StoryRun.SelectStage(1)) throw new InvalidOperationException("未能建立截图用故事档案");
+                ReliefSession.Start();
             }
             var viewportSize = ParseSize(requestedSize);
             var viewport = new SubViewport
@@ -70,6 +58,7 @@ public partial class UiScreenshotCapture : Node
         {
             if (profile != null)
             {
+                ReliefSession.Clear();
                 System.Environment.SetEnvironmentVariable(profileVariable, originalProfile);
                 profile.Delete(recursive: true);
             }

@@ -6,13 +6,14 @@ using static BattleDecoration;
 public partial class CombatSpeech : Control
 {
     private const int VisibleLimit = 2;
-    private sealed class Line(UnitSlot slot, string text, bool urgent)
+    private sealed class Line(UnitSlot slot, string text, bool urgent, bool tutorial)
     {
         public readonly UnitSlot Slot = slot;
         public readonly UnitState? Speaker = slot.Unit;
         public readonly TextureRect? Portrait = slot.GetNodeOrNull<TextureRect>("%CharacterSprite");
         public readonly string Text = text;
         public readonly bool Urgent = urgent;
+        public readonly bool Tutorial = tutorial;
         public readonly float Duration = Mathf.Clamp(1.95f + text.Length * .085f, 2.45f, 4.2f);
         public float Age;
         public int MaxWidth;
@@ -34,7 +35,7 @@ public partial class CombatSpeech : Control
         SetProcess(false);
     }
 
-    public void Say(UnitSlot slot, string text, bool urgent = false)
+    public void Say(UnitSlot slot, string text, bool urgent = false, bool tutorial = false)
     {
         if (!IsInstanceValid(slot) || slot.Unit == null || string.IsNullOrWhiteSpace(text)) return;
         text = text.Trim().Replace("\r", "");
@@ -51,8 +52,15 @@ public partial class CombatSpeech : Control
             if (previous < 0 && !urgent) return;
             _lines.RemoveAt(previous < 0 ? 0 : previous);
         }
-        _lines.Add(new Line(slot, text, urgent));
+        _lines.Add(new Line(slot, text, urgent, tutorial));
         SetProcess(true);
+        QueueRedraw();
+    }
+
+    public void ClearTutorial()
+    {
+        if (_lines.RemoveAll(line => line.Tutorial) == 0) return;
+        if (_lines.Count == 0) SetProcess(false);
         QueueRedraw();
     }
 

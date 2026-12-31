@@ -57,9 +57,9 @@ public partial class ReliefEntrySmoke : Node
         try
         {
             System.Environment.SetEnvironmentVariable(ProfileKey, Path.Combine(profile, "earlier-campaign"));
-            Check(StoryRun.OpenSlot(1) && ReliefProgress.Unlocked && ReliefProgress.Endings.Count == 0,
+            Check(PlayerDataFile.Write(Path.Combine(PlayerDataFile.Folder, "campaign_1.json"), new CampaignSave()) &&
+                ReliefProgress.Unlocked && ReliefProgress.Endings.Count == 0,
                 "旧战役档案不应被新手流程锁住或获得虚构的结局");
-            StoryRun.StartTraining();
             System.Environment.SetEnvironmentVariable(ProfileKey, Path.Combine(profile, "earlier-deck"));
             var cards = CardCatalog.Load();
             var deck = DeckPresetStore.Starter(cards);
@@ -90,7 +90,7 @@ public partial class ReliefEntrySmoke : Node
         var arena = await Scene<TrainingArena>();
         await Until(() => !router.IsTransitioning, "第一章转场结束");
         await FinishArrival(arena);
-        Check(ReliefSession.Active && ReliefSession.Story && !ReliefProgress.Unlocked,
+        Check(ReliefSession.Active && !ReliefProgress.Unlocked,
             "新玩家应直接进入第一章，抵达结局前仍未解锁");
         // 将队伍置于濒死状态后放弃干预，等待真实 AI 攻击与死亡结算。
         var allies = arena.GetNode<Container>("%AllyRow").GetChildren().OfType<UnitSlot>()
@@ -108,7 +108,7 @@ public partial class ReliefEntrySmoke : Node
             ReliefProgress.Unlocked && ReliefProgress.Endings.Count == 1 && ReliefProgress.FirstEnding.Length > 0,
             "全军阵亡必须形成独立结局并开放后续玩法");
         await Shot("chapter-loss");
-        Check(StoryRun.Latest() == null && PlayerProgress.Read().Supplies == PlayerProgress.StartingSupplies,
+        Check(!LegacyCampaign.HasProgress() && PlayerProgress.Read().Supplies == PlayerProgress.StartingSupplies,
             "第一章不应覆盖学院战役进度或发放战役补给");
     }
 
@@ -124,12 +124,25 @@ public partial class ReliefEntrySmoke : Node
         var modes = await Scene<ModeSelect>();
         Check(modes.GetNode<Button>("%ReliefChapterButton").TooltipText.Contains(ReliefProgress.FirstEnding),
             "第一章入口应展示已达成的结局");
+        foreach (var name in new[] { "%ReliefChapterButton", "%TrainingButton", "%ChallengeButton", "%ArenaButton", "%PvpButton" })
+            Check(modes.GetNodeOrNull<Button>(name) is { Disabled: false } mode && mode.IsVisibleInTree(),
+                $"达成换防结局后，模式入口 {name} 应可见且可操作");
+        Check(modes.FindChild("StoryButton", true, false) == null, "模式选择不能保留旧九关入口");
         await Shot("chapter-modes");
+        Press((Button)modes.FindChild("BattleSavesButton", true, false));
+        var saves = await Scene<LevelSelect>();
+        Check(saves.FindChild("Campaign1", true, false) == null && saves.GetNode<Button>("%Save1Save").Visible,
+            "独立存档页应保留训练对局读取入口");
+        router.Back();
+        modes = await Scene<ModeSelect>();
         Press(modes.GetNode<Button>("%TrainingButton"));
         var prepare = await Scene<PrepareUi>();
-        var relief = prepare.GetNode<Button>("%ReliefButton");
-        Check(prepare.GetNode<Button>("%StartButton").IsVisibleInTree() && !ReliefSession.Active,
-            "训练入口应并排提供普通训练和换防试战，默认不启动试战");
+        Check(prepare.FindChild("ReliefButton", true, false) == null &&
+            prepare.GetNode<Button>("%StartButton").IsVisibleInTree() && !ReliefSession.Active,
+            "AI 训练的战前准备只能从原入口开始训练");
+        await Shot("entry");
+        router.Back();
+        modes = await Scene<ModeSelect>();
         // 用非空且逆序的普通卡组，确保启动试战没有清空或覆盖选择。
         var selected = DeckPresetStore.Active(CardCatalog.Load()).CardIds.AsEnumerable().Reverse().ToArray();
         GameSaveManager.SelectedDeckIds.Clear();
@@ -137,23 +150,23 @@ public partial class ReliefEntrySmoke : Node
         string[] team = ["hero_role_8", "hero_role_7", "hero_role_6", "hero_role_5"];
         GameSaveManager.SelectedHeroIds.Clear();
         GameSaveManager.SelectedHeroIds.AddRange(team);
-        await Shot("entry");
-        Press(relief);
+        Press(modes.GetNode<Button>("%ReliefChapterButton"));
         await Scene<LoadingUi>();
         var arena = await Scene<TrainingArena>();
         await Until(() => !router.IsTransitioning, "战斗转场结束");
         await FinishArrival(arena);
         await ToSignal(GetTree().CreateTimer(_shots == null ? .6 : 1.84, ignoreTimeScale: true), SceneTreeTimer.SignalName.Timeout);
-        Check(ReliefSession.Active && !ReliefSession.Story, "从训练场重玩换防不应走首章返回路径");
+        Check(ReliefSession.Active, "剧情模式应进入换防");
         var state = arena.CaptureSave();
         Check(state.PlayerSlots.Any(u => u is { DefinitionId: "hero_role_1", Hp: 60, MaxHp: 150 }),
             "荆铁应以 60 / 150 生命登场");
         Check(state.PlayerSlots.Any(u => u is { DefinitionId: "hero_role_4", Hp: 16, MaxHp: 80 }),
             "神无月应以 16 / 80 生命登场");
+        var courierSlot = arena.GetNode<Container>("%AllyRow").GetChildren().OfType<UnitSlot>().ElementAt(2);
         Check(state.PlayerSlots[2] is { DefinitionId: "relief_courier", Hp: 12, MaxHp: 20, Attack: 6 } &&
-            arena.GetNode<Container>("%AllyRow").GetChildren().OfType<UnitSlot>().ElementAt(2)
-                .GetNode<TextureRect>("%CharacterSprite").Texture?.ResourcePath == "res://assets/art/story/relief/courier_portrait.png",
-            "传令兵缺少真实战位或专用立绘");
+            courierSlot.Unit?.Definition is HeroDefinition { battle_portrait: { } portrait } &&
+            courierSlot.GetNode<TextureRect>("%CharacterSprite").Texture == portrait,
+            "传令兵缺少真实战位或没有显示自己的专用立绘");
         Check(arena.FindChild("ReliefCourier", true, false) == null, "试战仍有旁路传令兵按钮");
         Check(state.PlayerHeroBagIds.Count == 0 && !arena.RequiresHeroDeployment(), "试战开局仍有待命英雄");
         var hand = state.PlayerDeck.Hand.Select(c => c.Id).ToArray();
@@ -169,6 +182,14 @@ public partial class ReliefEntrySmoke : Node
         await Inspect(arena, "ReliefTreeButton", "ReliefTreeDialog", "tree");
         Check(GameSaveManager.SelectedDeckIds.SequenceEqual(selected), "查看手册或战局树改动了普通出战卡组");
         Check(GameSaveManager.SelectedHeroIds.SequenceEqual(team), "换防覆盖了普通模式下的英雄阵容");
+        Press(arena.GetNode<Button>("%SettingsButton"));
+        await Until(() => arena.GetNode<AcceptDialog>("%SettingsDialog").Visible, "剧情设置");
+        Press(arena.GetNode<Button>("%SaveExitButton"));
+        var leave = (ConfirmationDialog)arena.FindChild("ReliefConfirmExit", true, false);
+        Check(leave.Visible, "离开剧情应请求确认");
+        leave.EmitSignal(ConfirmationDialog.SignalName.Confirmed);
+        await Scene<MainMenu>();
+        Check(!ReliefSession.Active, "退出剧情后没有清理剧情状态");
     }
 
     private async Task FinishArrival(TrainingArena arena)
@@ -215,9 +236,13 @@ public partial class ReliefEntrySmoke : Node
             await Shot("guide-cards");
             var tips = (CheckBox)guide.FindChild("ReliefHints", true, false);
             tips.ButtonPressed = false;
-            Check(!guide.ShowHints, "教学提示未关闭");
+            Check(!guide.ShowHints && arena.FindChild("ReliefOpeningMarker",true,false) is Control { Visible:false }
+                && arena.FindChild("ReliefTutor",true,false) is Label { Visible:false }
+                && arena.FindChild("ReliefObjective",true,false) is Label { Visible:true },
+                "关闭教学后应撤下操作提示和金色标记，保留战斗目标");
             tips.ButtonPressed = true;
-            Check(guide.ShowHints, "教学提示未重开");
+            Check(guide.ShowHints && arena.FindChild("ReliefOpeningMarker",true,false) is Control { Visible:true },
+                "重开教学后应重新标记起手牌");
         }
         dialog.Hide();
         await Frame();

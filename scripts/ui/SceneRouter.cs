@@ -11,8 +11,7 @@ public partial class SceneRouter : Node
         public static readonly string Challenge = "res://scenes/challenge_ui.tscn";
         public static readonly string Arena = "res://scenes/arena_ui.tscn";
         public static readonly string Pvp = "res://scenes/pvp_lobby.tscn";
-        public static readonly string LevelSelect = "res://scenes/level_select.tscn";
-        public static readonly string Map = "res://scenes/map_ui.tscn";
+        public static readonly string BattleSaves = "res://scenes/level_select.tscn";
         public static readonly string Prepare = "res://scenes/prepare_ui.tscn";
         public static readonly string Loading = "res://scenes/loading_ui.tscn";
         public static readonly string Battle = "res://scenes/training_arena.tscn";
@@ -110,11 +109,6 @@ public partial class SceneRouter : Node
         while (_history.TryPop(out var previous))
             if (previous == scenePath) return;
         _history.Push(Scenes.MainMenu);
-        if (scenePath == Scenes.Map)
-        {
-            _history.Push(Scenes.ModeSelect);
-            _history.Push(Scenes.LevelSelect);
-        }
     }
 
     public void LoadAndEnter(string scenePath)

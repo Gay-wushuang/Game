@@ -12,7 +12,8 @@ public partial class TrainingArena
     {
         var scenery = _reliefArt.Scenery(_act);
         GetNode<TextureRect>("BackgroundLayer/AcademyBackground").Texture = scenery;
-        _stage.SetEnemyLandscape(_reliefArt.EnemyScenery(_act));
+        _stage.SetStoryScenery(scenery,_reliefArt.EnemyScenery(_act),_enemies);
+        foreach (var slot in _allies.Concat(_enemies)) slot.UseStoryFraming();
     }
     private ReliefTreeDialog _reliefTree = null!;
     private ReliefGuide _guide = null!;
@@ -74,7 +75,7 @@ public partial class TrainingArena
                 .Concat(_heroBag.Select(h => (h.Definition,h.State.Star)))));
         _returnFromTest = Tool("ReliefReturnFromTest", "返回原战局", () => RestoreReliefPoint(_reliefTestReturn));
         _returnFromTest.Hide();
-        _leaveButton = Tool("ReliefLeave", ReliefSession.Story ? "返回主菜单" : "返回备战", ExitRelief);
+        _leaveButton = Tool("ReliefLeave", "返回主菜单", ExitRelief);
         var strip = new PanelContainer { MouseFilter = MouseFilterEnum.Ignore };
         var style = BattleDecoration.Panel(new Color("081323ed"), 5);
         style.BorderWidthLeft = 5;
@@ -108,6 +109,7 @@ public partial class TrainingArena
         (_act == 1 ? "首攻时，若同伴代替本轮最初的目标挨打，原目标仍存活，就记一次接防。传令兵亲手击破门卫也会影响下一战。" :
          _act==2 ? "左侧的椿偶可随时部署。先击破书记，名册在手，门卫追来。先击破门卫，全队多回复 " + _relief!.ShortcutHp + " 生命，书记追来。" :
          "先清追兵或直取圣像都可以。敌方每轮抽一张《重甲》或《异议》，留意伏牌。") +
+        $"\n前两战，解除持令者的致命锁定后，点「交接军令」，点同伴预览，再点确认，花 {_relief!.HandoffCost} AP。持令者活着抵达钟楼，圣像就少 {_relief.SilentShield} 点盾。" +
         "\n三战相连。任一战全员倒下或超过时限都会抵达相应结局。确认前可自由改变选择，确认后可在战局树重试。";
 
     private void RefreshReliefHud()
@@ -117,8 +119,15 @@ public partial class TrainingArena
         bool simple = UseReliefOpening;
         RefreshReliefOpening(simple);
         RefreshReliefProps(over);
-        _tactics.OffsetLeft = simple ? 26 : 224;
-        _tactics.OffsetRight = simple ? 424 : 582;
+        bool freeLeft = !_passiveGate.Visible && !N<Button>("HeroBag").Visible;
+        _tactics.OffsetLeft = freeLeft ? 26 : 224;
+        _tactics.OffsetRight = freeLeft ? 424 : 582;
+        // 详情放在手牌同一行，给第一格的血线、接防和减伤预告留出位置。
+        var details = N<Control>("DetailView");
+        details.AnchorTop = .796f;
+        details.OffsetTop = 0;
+        details.AnchorRight = _deck.Hand.Count <= 4 ? .26f : .184f;
+        details.OffsetRight = 0;
         _treeButton.Disabled = _guideButton.Disabled = _resolvingAction || _activePoses > 0;
         _returnFromTest.Visible = _journey.Test && !over;
         _returnFromTest.Disabled = _treeButton.Disabled;
@@ -130,6 +139,8 @@ public partial class TrainingArena
         foreach (var slot in _allies.Concat(_enemies)) slot.SetBattleIntent("", Colors.Transparent);
         _objective.Visible = _forecast.Visible = !over && !simple;
         _lesson.Visible = !simple && _guide.ShowHints;
+        RefreshReliefTurnPreview();
+        CoachRelief();
         if (over) return;
         if (_reliefPick != null) { DrawReliefPick(_reliefPick); return; }
         bool together = _allies.Take(3).All(s => s.Unit?.Alive == true);
@@ -149,7 +160,6 @@ public partial class TrainingArena
         DrawReliefThreat();
         if (_choosingOrder && !simple) _lesson.Visible = true;
         if (_lesson.Visible) _lesson.Text = _choosingOrder ? OrderHandoffHint() : ReliefLesson();
-        CoachRelief();
     }
 
     private string ReliefLesson()
@@ -163,21 +173,31 @@ public partial class TrainingArena
             {
                 "TA-006" when _allyIndex >= 0 => "看敌方的首攻标记。再点同一人确认，或换一人比较。",
                 "TA-006" => "点下方任一人看护盾。给被锁定的人加盾，敌人还会追他吗？",
-                "TP-009" => "再点一次盖入战门。敌人出手时，直接点同伴接防。",
+                "TP-009" => _allies.Count(s=>s.Unit?.Alive==true) < 2 ? "只有一人在场，没人能替他接防。"
+                    : "再点一次盖入战门。等敌人出剑，再换人接防。",
                 "TP-001" => "再点一次盖放。下次伤害会被抵消，自己出手吃到的反伤也会触发。",
                 "TP-004" => "再点一次盖放。下一位倒下的同伴会立刻复活，本牌随即放逐。",
                 "TA-013" => "再点一次，从抽牌堆和弃牌堆挑牌。用过的《背刺》也能找回来。",
-                "TA-002" => "点一位同伴升星。英雄星级会改变能力，牌底的星标代表稀有度。",
+                "TA-002" when _allyIndex >= 0 && _allies[_allyIndex].Unit is { } actor => actor.Star switch
+                {
+                    >=6 => "已达六星，换一名同伴。",
+                    0 or 3 => $"再点{actor.Name}，选择攻击或生命成长。",
+                    _ => $"再点{actor.Name}确认升星，或换人比较。"
+                },
+                "TA-002" => "点同伴预览升星。牌底星标表示稀有度。",
                 "TA-027" => "全队回血。低星时本轮禁普攻，先看看还有谁要出手。",
                 "TA-003" when _allyIndex>=0 && _allies[_allyIndex].Unit?.Id==IronId =>
                     "荆铁的甲在低血量时更硬。看看治疗后敌人会选谁。",
                 "TA-003" => "点受伤的同伴预览治疗。再点确认，或拖牌到他身上。",
                 "TA-005" => "点敌人预览，再点一次确认。用锦囊攻击不会吃反伤。",
                 "TA-010" => "本轮多一次普攻。每次普攻仍耗 1 AP，也会反伤。",
-                "TA-023" => "神无月可以与敌人共衰。现在断开绑定，双方都会受伤。",
-                "TA-008" => $"花掉剩余 {_ap} AP，下轮起手 {_ap+1} AP。",
+                "TA-023" when !HasReliefLink => _allies.Any(s => s.Unit is { Alive:true, Id:PriestId } p && ReliefSkillReady(p,1))
+                    ? "尚无绑定。右键放下牌，选神无月按 E，用共衰绑定敌人。"
+                    : "场上没有绑定，这张牌暂时用不了。右键放下或换牌。",
+                "TA-023" => "点同伴选择使用者。断开共衰后，双方都会受伤。",
+                "TA-008" => $"花掉剩余 {_ap} AP，下轮起手 {_ap+Param(c.Definition,"next_turn_set_offset",1)} AP。",
                 "TA-009" => "本轮攻击提高，自己受到的伤害也提高。看看反伤。",
-                "TA-017" => "下一张主动锦囊少付 1 AP。可先看看手里还能打哪张。",
+                "TA-017" => "点同伴预览减费。用完再看手里定费主动牌的 AP 数字。",
                 "TP-010" => "下次敌人进入战斗阶段时，阻止其普攻和技能。仍能打牌。",
                 "TP-025" => "盖下后能挡住一次致命伤并加盾。每战限触发一次。",
                 _ => passive ? "再点本牌盖放，满足条件时自动发动。" : "点目标预览，再点确认。Esc 取消。"
@@ -186,66 +206,114 @@ public partial class TrainingArena
         }
         if (_allyIndex >= 0 && _allies[_allyIndex].Unit is { } a)
         {
+            if (_enemyIndex < 0 && a is { Id:IronId, TauntTurns:>0 } &&
+                FirstThreat() is { } drawn && drawn.Victim == a && ReliefWard(drawn) is { } previous)
+                return CoverAdvice(drawn, previous);
+            if (!CanPreviewReliefAttack(a))
+            {
+                string why = PlayerHeroesRestricted ? "囚笼限制行动。" : !CanAttack(a)
+                    ? $"{a.Name}本轮不能再普攻。" : "普攻需要 1 AP，当前不足。";
+                if (a.Definition is HeroDefinition source && ReliefSkillReady(a))
+                    return why + $"仍可按 Q 查看{source.SkillName(0)}。";
+                return why + "右键取消，或换一名同伴。";
+            }
             if (_enemyIndex >= 0 && _enemies[_enemyIndex].Unit is { } d)
             {
-                var counter = PreviewHpDamage(a, Retaliation(a,d));
-                if (!CanAttack(a)) return $"{a.Name}本轮不能再普攻。";
-                string hint = $"普攻 1 AP，反伤 {counter}。再点敌人出手。";
-                if (_act==1 && _enemyIndex == 0 && ProjectAction(out var ally, out var enemy) && enemy is { Alive:false } &&
-                    FirstThreat(ally,enemy) is { } after && after.Target == _allies[_allyIndex] &&
-                    !CanRedirect && PreviewHpDamage(after.Victim,after.Attacker.Attack) >= after.Victim.Hp)
-                    hint = $"反伤 {counter}。击倒门卫后，圣像能一击击倒{a.Name}。";
-                return $"{a.Type} 对 {d.Type} · {BattleRules.GetRelation(a.Type,d.Type)}\n{hint}";
+                int counter = PreviewHpDamage(a, Retaliation(a,d));
+                string impact = counter > 0 && HasReliefPassive("CANCEL_DAMAGE") ? "反伤会消耗异议" : $"反伤 {counter}";
+                string next = "再点敌人出手，右键取消。";
+                if (counter >= a.Hp && !HasReliefPassive("CANCEL_DAMAGE") && !HasReliefPassive("SUBSTITUTION")
+                    && !HasReliefPassive("REVIVE_WITH_PENALTY"))
+                    next = $"反伤会击倒{a.Name}。可换人。";
+                else if (_act==1 && _enemyIndex==0 && ProjectAction(out var ally, out var enemy) && enemy is { Alive:false } &&
+                    FirstThreat(ally,enemy) is { } after && after.Target == _allies[_allyIndex] && FatalFirstHit(after))
+                    next = $"门卫倒下后，圣像能击倒{a.Name}。";
+                return $"{BattleRules.GetRelation(a.Type,d.Type)} · 1 AP · {impact}\n{next}";
             }
-            if (!CanAttack(a))
+            if (a.Id == IronId && ReliefSkillReady(a) && !Caged && !CanRedirect &&
+                FirstThreat() is { } threat && threat.Victim != a && (FatalFirstHit(threat) || _defenses == 2))
+                return GuideStep(_allies[_allyIndex].GetNode<Button>("%ContextSkillButton"),
+                    $"点「技能」或按 Q 查看嘲讽。\n能替{threat.Victim.Name}引开首攻。");
+            if (a.Id == ScoutId && CourierCanFinishGuard)
+                return GuideStep(_enemies[0],"点门卫看反伤。击倒他也会受伤，先看还剩多少血。");
+            if (!ReliefSkillReady(a) || a.Id == ScoutId)
+                return "点敌人预览普攻和反伤。\n每次普攻花 1 AP。";
+            return a.Id switch
             {
-                if (a.Definition is HeroDefinition { skill_ids.Length: > 0 } source &&
-                    HeroSkillError(a, 0, false, checkTarget: false).Length == 0)
-                    return $"{a.Name}本轮已不能普攻，还能按 Q 使用{source.SkillName(0)}。";
-                return $"{a.Name}本轮已不能普攻。还可以使用手牌或选择其他同伴。";
-            }
-            if (a.Id==FanId) return "椿偶的血价能增加攻击，也会增加反伤。选敌时比较自己的剩余生命。";
-            if (_act>1 && a.Id==ScoutId) return "斥候克制先锋和祭司，遇到刺客要留意反伤。";
-            if (a == Courier) return _enemies[0].Unit?.Alive == true ?
-                "传令兵是斥候，克制先锋。点门卫和圣像，比较两次预览的反伤。" :
-                "斥候克制祭司。点圣像，看这次出手会承受多少反伤。";
-            return a.Id == "hero_role_1" ? "点敌人可预览普攻。点荆铁旁的技能键，可用嘲讽把敌人引过来。"
-                : "点敌人预览普攻。选好目标，再点神无月旁的技能键可以削弱敌人。";
+                FanId => "点敌人预览普攻。血价能增攻，也会加重反伤。",
+                PriestId => "点敌人预览普攻。按 Q 可削弱，按 E 可共衰。",
+                _ => "点敌人预览普攻，或点「技能」查看嘲讽。"
+            };
         }
-        if (_act>1)
+        if (_pendingHero != null) return "点下方任一空格部署，右键可以收回。";
+        if (CanRedirect && !Caged) return RedirectInstruction();
+        if (_act == 1 && !Courier.Alive)
+            return GuideStep(_treeButton, "传令兵已倒下。可继续击破圣像，或从战局树回到上一手。");
+        var hit = FirstThreat();
+        if (hit != null && FatalFirstHit(hit)) return ReliefRiskAdvice(hit);
+        if (_act > 1)
         {
-            if (_pendingHero!=null) return "五格里选一个空位部署椿偶。阵亡者的空位也可以用。";
-            if (RequiresHeroDeployment() && _turn==1) return "左侧待命的椿偶可以拖进下方空格。也可以留到以后。";
-            if (_act==2) return _turn==1 ? "先击破的目标决定路线。另一人会追来，开近路可多恢复生命。"
-                : "先击破书记保住名册，先击破门卫让伤员走近路。";
-            return _enemies[0].Unit?.Alive==true ? "追兵也会出手。先清追兵能减轻压力，先打圣像能提早敲钟。"
-                : "敌方也会加盾和设伏。可以用小伤害试探，再投入主力。";
+            if (_act == 3)
+            {
+                if (_battle.Passives.Any(p => p.OwnerId=="ai"))
+                    return "敌方已盖伏牌。可先用小伤害试探，再让主力出手。";
+                if (_turn == 1) return "对面每轮能打 1 张牌。先打追兵减压，或直取圣像。";
+                return "敌方会加盾或设伏。敌人出牌后，首攻目标可能改变。";
+            }
+            if (RequiresHeroDeployment() && _turn == 1)
+                return GuideStep(N<Button>("HeroBag"), "点左侧「待命英雄」，把椿偶拖进下方空格。也能留到下一战。");
+            return "先击破谁，就走哪条路。另一人会追到钟楼。";
         }
-        if (!Courier.Alive) return "传令兵已经倒下。可继续击破圣像，或从战局树回到他倒下之前。";
-        if (CanRedirect) return _allies.Count(s=>s.Unit?.Alive == true) > 2
-            ? "背刺已盖好。结束回合，等敌人出剑时点同伴接防。"
-            : "背刺已盖好。场上只剩一位同伴可以接防，会自动改向。";
-        if (_defenses is 1 or 2 && _deck.Hand.Any(c=>c.Definition.design_code=="TA-013") &&
+        bool together = _allies.Take(3).All(s => s.Unit?.Alive == true);
+        if (hit != null && ReliefWard(hit) is { } ward) return CoverAdvice(hit, ward);
+        if (!together) return "剩下的人仍能击破圣像。战局树可以回到减员前。";
+        if (Caged) return "敌人本轮不能普攻。趁机进攻，或准备下一轮。";
+        if (_defenses == 2 && hit != null && CanDrawFirstHit(hit))
+            return GuideStep(_allies[0],"神无月已接防。点荆铁查看嘲讽，试着换她挡一剑。");
+        if (_defenses is 1 or 2 && ReliefHandTile("TA-013") is { } search &&
             _deck.DiscardPile.Any(c=>c.Definition.design_code=="TP-009"))
-            return $"{(_defenses == 1 ? "荆铁" : "神无月")}已经接过一剑。《侦查》能从弃牌堆找回《背刺》。";
-        if (_defenses == 1)
-            return "荆铁已接防。下一次让神无月替别人接一剑，就能完成交接。也可直接击破圣像。";
-        if (_enemies[0].Unit is { Alive:true } g && CanAttack(Courier) && _ap > 0 &&
-            PreviewHpDamage(g, BattleRules.CalculateAttackValue(Courier,g)) >= g.Hp)
-            return "门卫已经露出破绽。点传令兵，再点门卫，看看能否补上最后一击。";
-        if (_branch <= 0)
-            return _deck.Hand.Any(c=>c.Definition.design_code=="TA-006")
-                ? "把《重甲》交给传令兵，看看敌人会改打谁。"
-                : "传令兵有危险。选荆铁，再点她身旁的「技能」，可以引走敌人。";
-        if (_defenses == 2 && _allies[0].Unit is { Alive:true, Cooldown:0, CeasefireTurns:0 } && _watchTarget != 0)
-            return "神无月已经接过一剑。这次可以点荆铁，再点技能键，把敌人引到盾前。";
-        if (_watchTarget >= 0 && FirstThreat() is { } incoming && incoming.Target.SlotIndex != _watchTarget &&
-            _allies[_watchTarget].Unit is { Alive:true } ward && incoming.Target.SlotIndex < 2)
-            return $"现在结束回合，{incoming.Victim.Name}会替{ward.Name}接防。试试能否再减轻伤害。";
-        if (FirstThreat() is { } next && next.Target == _allies[2])
-            return "传令兵正被瞄准。试试护盾、治疗或让队友接防。";
-        return _turn == 1 ? "留意敌人的首攻标记。点击己方角色再点敌人，可先看普攻和反伤。"
-            : $"每轮抽 {_rules.PlayerDraw} 张，余牌回合末弃掉。留意血线变化和敌方选敌。";
+            return GuideStep(search,$"{(_defenses == 1 ? "荆铁" : "神无月")}已接防。《侦查》能从弃牌堆找回《背刺》。");
+        if (_defenses is 1 or 2)
+            return $"还差{(_defenses == 1 ? "神无月" : "荆铁")}替同伴接一剑。也可直接击破圣像。";
+        if (CourierCanFinishGuard)
+            return "传令兵能补刀。先点他，再点门卫，看看反伤后还剩多少血。";
+        return _turn == 1 ? "轮初锁定的人还活着，荆铁或神无月替他挨剑，就算接防。"
+            : $"每轮抽 {_rules.PlayerDraw} 张。鼠标移到「结束回合」查看首攻和弃牌。";
+    }
+
+    private string GuideStep(Control target, string instruction)
+    {
+        if (UseCompactReliefHud && _guide.ShowHints && _activePoses == 0) SetOpeningMarker(target);
+        return instruction;
+    }
+
+    private bool CourierCanFinishGuard => _act == 1 && _enemies[0].Unit is { Alive:true } guard &&
+        CanPreviewReliefAttack(Courier) && PreviewHpDamage(guard,BattleRules.CalculateAttackValue(Courier,guard)) >= guard.Hp;
+
+    private string RedirectInstruction() => _allies.Count(s=>s.Unit?.Alive==true) > 2
+        ? "结束回合，敌人出剑时点同伴接防。" : "只剩一位同伴能接防，出剑时会自动改向。";
+
+    private string CoverAdvice(Threat hit, UnitState ward)
+    {
+        if (FatalFirstHit(hit)) return ReliefRiskAdvice(hit);
+        bool last = _allies.Take(3).All(s => s.Unit?.Alive == true) && (_defenses | (1 << hit.Target.SlotIndex)) == 3;
+        return $"{hit.Victim.Name}将替{ward.Name}接防。\n" +
+            (last ? "结束回合，三人活下来就能换防。" : "结束回合，实际挡下这一剑才算。");
+    }
+
+    private bool CanDrawFirstHit(Threat hit) =>
+        hit.Target != _allies[0] && _allies[0].Unit is { Alive:true, Id:IronId } iron && ReliefSkillReady(iron);
+
+    private string ReliefRiskAdvice(Threat hit)
+    {
+        string danger = $"{hit.Victim.Name}只剩 {hit.Victim.Hp} 血。";
+        if (CanDrawFirstHit(hit))
+            return GuideStep(_allies[0],danger + "点荆铁，用嘲讽引走首攻。");
+        if (ReliefHandTile("TP-001") is { } block)
+            return GuideStep(block,danger + "《异议》能挡一次伤害，别让反伤先用掉它。");
+        if (ReliefHandTile("TP-004") is { } revive)
+            return GuideStep(revive,danger + "《杀出冥界》能救回下一位倒下的同伴。");
+        return danger + "首攻可能致命。可先尝试击破攻击者。";
     }
 
     private void ExitRelief() => ConfirmReliefExit(restart:false);

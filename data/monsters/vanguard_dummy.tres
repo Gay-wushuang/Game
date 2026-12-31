@@ -2,7 +2,7 @@
 
 [ext_resource type="Script" path="res://scripts/data/MonsterDefinition.cs" id="1"]
 
-[ext_resource type="Texture2D" path="res://assets/art/monsters/training_1_battle.png" id="2_art"]
+[ext_resource type="Texture2D" path="res://assets/art/monsters/training_1_battle_flat_cel.png" id="2_art"]
 
 [resource]
 script = ExtResource("1")

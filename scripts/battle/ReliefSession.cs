@@ -1,8 +1,7 @@
-/// <summary>首章与训练场共用战斗，保留各自的返回入口。</summary>
+/// <summary>剧情入口与战斗场景共享当前章节的启动状态。</summary>
 public static class ReliefSession
 {
     public static bool Active { get; private set; }
-    public static bool Story { get; private set; }
-    public static void Start(bool story = false) { Active = true; Story = story; }
-    public static void Clear() { Active = Story = false; }
+    public static void Start() => Active = true;
+    public static void Clear() => Active = false;
 }

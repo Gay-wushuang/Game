@@ -13,20 +13,18 @@ public partial class ModeSelect : Control
         var featured = Row(column, 1.35f);
         var chapter = new Button { Name = "ReliefChapterButton" };
         var endings = ReliefProgress.Endings;
-        Mode(featured, chapter, "第一章 · 换防",
-            endings.Count > 0 ? $"已见 {endings.Count} 个结局　初次 · {endings[0]}" : "北门第三夜 · 剧情教学",
+        Mode(featured, chapter, "剧情模式",
+            endings.Count > 0 ? $"第一章 · 换防　已见 {endings.Count} 个结局" : "第一章 · 换防",
             "archive", "story", SceneRouter.Scenes.Battle);
         chapter.Owner = this;
         chapter.UniqueNameInOwner = true;
-        if (endings.Count > 0) chapter.TooltipText = "已达成的结局\n" + string.Join("\n", endings);
+        if (endings.Count > 0) chapter.TooltipText = "第一章 · 换防\n已达成的结局\n" + string.Join("\n", endings);
         if (!unlocked)
         {
-            foreach (var name in new[] { "%StoryButton", "%ChallengeButton", "%ArenaButton", "%PvpButton" })
+            foreach (var name in new[] { "%ChallengeButton", "%ArenaButton", "%PvpButton" })
                 GetNode<Button>(name).Hide();
             return;
         }
-        Mode(featured, GetNode<Button>("%StoryButton"), "学院战役", "学院冒险 · 三章九关",
-            "forest", "story", SceneRouter.Scenes.LevelSelect);
         var training = new Button { Name = "TrainingButton" };
         Mode(featured, training, "训练场", "与 AI 对战或练习出牌", "training", "heroes", SceneRouter.Scenes.Prepare);
         training.Owner = this;
@@ -38,6 +36,10 @@ public partial class ModeSelect : Control
             "arena", "arena", SceneRouter.Scenes.Arena);
         Mode(competitions, GetNode<Button>("%PvpButton"), "双人切磋", "同机与局域网",
             "orbit", "pvp", SceneRouter.Scenes.Pvp);
+        var saves = PeripheralLayout.Button("BattleSavesButton", "对局存档",
+            () => SceneRouter.Instance.GoTo(SceneRouter.Scenes.BattleSaves));
+        saves.SizeFlagsHorizontal = SizeFlags.ShrinkEnd;
+        column.AddChild(saves);
     }
 
     private static HBoxContainer Row(Container parent, float ratio)
@@ -88,15 +90,14 @@ public partial class ModeSelect : Control
     internal static void EnterRelief()
     {
         BattleScenarioSession.Clear();
-        StoryRun.StartTraining();
-        ReliefSession.Start(story: true);
+        ReliefSession.Start();
         SceneRouter.Instance.LoadAndEnter(SceneRouter.Scenes.Battle);
     }
 
     private static void OpenMode(string destination)
     {
         BattleScenarioSession.Clear();
-        StoryRun.StartTraining();
+        ReliefSession.Clear();
         SceneRouter.Instance.GoTo(destination);
     }
 }

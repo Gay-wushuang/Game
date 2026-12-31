@@ -35,7 +35,7 @@ public partial class ReliefChapter : Resource
     public string[] Cards(int act) => act switch { 2 => LibraryDeck, 3 => BellDeck, _ => Deck };
     public static string ActName(int act) => act switch { 2 => "无灯书库", 3 => "晨钟", _ => "北门第三夜" };
 
-    public BattleScenario Scenario(int act=1,bool rescuedLedger=false) => new(ActName(act), SceneRouter.Scenes.Prepare)
+    public BattleScenario Scenario(int act=1,bool rescuedLedger=false) => new(ActName(act), SceneRouter.Scenes.MainMenu)
     {
         EnemyMonsterPaths = act switch
         {

@@ -5,6 +5,7 @@ using static BattleDecoration;
 public partial class UnitSlot
 {
     private static readonly Dictionary<string, Rect2> Bounds = new();
+    private bool _storyFraming;
     private Color Accent => Enemy ? Foe : Ally;
     private bool Focused => _selected || _dragTarget || _preview.Length != 0 || Previewing;
     private float RowWidth => GetParent() is Control row ? Mathf.Max(Size.X, row.Size.X) : Size.X;
@@ -38,10 +39,49 @@ public partial class UnitSlot
         return new(right ? Right(y/Size.Y) : Left(y/Size.Y), y);
     }
 
-    internal (Vector2 Top, Vector2 Bottom) ArrivalSeam()
+    internal (Vector2 Top, Vector2 Bottom) ShotSeam()
     {
         var canvas = GetGlobalTransformWithCanvas();
-        return (canvas * new Vector2(Right(0), 0), canvas * Join(true));
+        var join = canvas * Join(true);
+        return Enemy ? (canvas * new Vector2(Right(0),0), join)
+            : (join, canvas * new Vector2(Right(1.5f),Size.Y*1.5f));
+    }
+
+    internal void UseStoryFraming()
+    {
+        if (_storyFraming) return;
+        _storyFraming = true;
+        LayoutArt();
+    }
+
+    internal static Rect2 ArtBounds(Texture2D texture)
+    {
+        if (Bounds.TryGetValue(texture.ResourcePath,out var bounds)) return bounds;
+        using var image = texture.GetImage();
+        bounds = image == null ? new Rect2(Vector2.Zero,texture.GetSize()) : VisibleArtBounds(image);
+        return Bounds[texture.ResourcePath] = bounds.HasArea() ? bounds : new Rect2(Vector2.Zero,texture.GetSize());
+    }
+
+    private static Rect2I VisibleArtBounds(Image image)
+    {
+        if (image.GetFormat() != Image.Format.Rgba8) return image.GetUsedRect();
+        // 极低不透明度的边缘残留不该改变半身取景的留白和眼位。
+        int width = image.GetWidth(), height = image.GetHeight();
+        int left = width, top = height, right = -1, bottom = -1;
+        byte[] pixels = image.GetData();
+        for (int y = 0; y < height; y++)
+        {
+            int alpha = (y*width)*4+3;
+            for (int x = 0; x < width; x++, alpha += 4)
+            {
+                if (pixels[alpha] < 16) continue;
+                left = Mathf.Min(left,x);
+                top = Mathf.Min(top,y);
+                right = Mathf.Max(right,x);
+                bottom = y;
+            }
+        }
+        return right < left ? image.GetUsedRect() : new Rect2I(left,top,right-left+1,bottom-top+1);
     }
 
     private void RedrawPanel()
@@ -80,26 +120,25 @@ public partial class UnitSlot
         var definition = Previewing ? PlacementHero?.Definition : Unit?.Definition as HeroDefinition;
         bool closeup = definition != null && definition.battle_portrait == texture;
         _crop.SetShaderParameter("closeup", closeup);
-        _crop.SetShaderParameter("tethered", closeup && definition!.portrait_bleed_top);
+        _crop.SetShaderParameter("tethered", _storyFraming || closeup && definition!.portrait_bleed_top);
         if (closeup)
         {
             LayoutPortrait(definition!, texture);
             return;
         }
         _portrait.FlipH = Enemy;
-        if (!Bounds.TryGetValue(texture.ResourcePath, out var bounds))
-        {
-            using var image = texture.GetImage();
-            bounds = image?.GetUsedRect() ?? new Rect2I(0,0,128,160);
-            if (!bounds.HasArea()) bounds = new Rect2(Vector2.Zero, texture.GetSize());
-            Bounds[texture.ResourcePath] = bounds;
-        }
+        var bounds = ArtBounds(texture);
         var hero = Previewing || Unit?.Definition is HeroDefinition;
         float scale = Mathf.Min(7.35f, Size.Y / (bounds.Size.Y * (hero ? (Enemy ? .535f : .455f) : .84f)));
         float x = Enemy ? texture.GetWidth() - bounds.GetCenter().X : bounds.GetCenter().X;
         float center = PortraitX;
         float top = Enemy ? Size.Y * .065f
             : Cut(center) + Size.Y * (_placement ? .045f : -.103f);
+        if (_storyFraming)
+        {
+            scale *= Enemy ? 1.07f : 1.06f;
+            top = StoryHeadTop(top);
+        }
         _portrait.Size = (texture.GetSize() * scale).Round();
         _portrait.Position = new Vector2(center - x * scale, top - bounds.Position.Y * scale).Round();
         _portrait.PivotOffset = new Vector2(x * scale, bounds.Position.Y * scale + Size.Y * .44f);
@@ -135,6 +174,16 @@ public partial class UnitSlot
                 : Cut(PortraitX) + Size.Y * (hero.portrait_bleed_top ? -.065f : _placement ? .045f : -.107f);
         }
 
+        if (_storyFraming)
+        {
+            float zoom = Enemy ? 1.07f : 1.06f;
+            top -= height * hero.portrait_eye_y * (zoom-1);
+            height *= zoom;
+            float transparentTop = ArtBounds(texture).Position.Y * height / texture.GetHeight();
+            // 椿偶头顶的牵线可以延伸到分镜外。按线头限位会把她的眼睛推到名条下面。
+            if (!hero.portrait_bleed_top) top = StoryHeadTop(top+transparentTop)-transparentTop;
+        }
+
         // 沿眼睛所在高度取斜切画格的中心，直接从原图采样到最终显示尺寸。
         float eyeLine = (top + height * hero.portrait_eye_y) / Size.Y;
         float center = PortraitX + (Left(eyeLine) + Right(eyeLine) - Size.X) * .5f;
@@ -143,6 +192,8 @@ public partial class UnitSlot
         _portrait.Position = new Vector2(center - faceX, top).Round();
         _portrait.PivotOffset = new Vector2(faceX, height * .35f);
     }
+
+    private float StoryHeadTop(float top) => Mathf.Max(top,Enemy ? Gutter : Cut(Left(0))+Gutter);
 
     public override void _Draw()
     {
@@ -198,6 +249,22 @@ public partial class UnitSlot
 
     private string _intent = "";
     private Color _intentTone;
+    private bool _lessonFocus;
+    private bool _turnPreview;
+
+    internal void SetTurnPreview(bool show)
+    {
+        _turnPreview = show;
+        _caption.QueueRedraw();
+    }
+
+    internal void SetLessonFocus(bool focus)
+    {
+        if (_lessonFocus == focus) return;
+        _lessonFocus = focus;
+        _caption.QueueRedraw();
+    }
+
     internal void SetBattleIntent(string text, Color tone)
     {
         if (_intent == text && _intentTone == tone) return;
@@ -236,6 +303,14 @@ public partial class UnitSlot
         if (unit == null || !Occupied && !Previewing) return;
         var tone = _placement && Occupied ? new Color("c4d1d8") : Accent;
         float y = _placement ? h*.66f : Enemy ? h*.425f + Cut(w/2)*.24f : h*.535f + Cut(w/2)*.24f;
+        if (!_placement && unit.Definition is HeroDefinition hero) y += h*hero.portrait_caption_offset;
+        if (_storyFraming && !Enemy && !_placement && unit.Definition is HeroDefinition subject)
+        {
+            // 名条上方还需留出一行状态。靠外侧分镜可以下移，中央位置给手牌留空。
+            float eyes = _portrait.Position.Y + _portrait.Size.Y * subject.portrait_eye_y;
+            float safe = Mathf.Min(eyes + h*.145f, h*(First || Last ? .72f : .56f));
+            y = Mathf.Max(y, safe);
+        }
         float t = (y+38)/h;
         float width = Mathf.Min(272, Right(t) - Left(t) - 48);
         if (width < 200) return;
@@ -250,6 +325,13 @@ public partial class UnitSlot
         x = Mathf.Clamp(x,Left(t)+22,Right(t)-width-22);
         int bonus = Previewing ? _placementHp : 0;
         int hp = unit.Hp+bonus, max = unit.MaxHp+bonus;
+        // 跟着名条移动，避免用分镜中心作锚点时压住人物或消失在立绘后方。
+        if (_lessonFocus && !_placement && !_turnPreview)
+        {
+            var edge = new Vector2(x-3,y+17);
+            _caption.DrawColoredPolygon([edge+new Vector2(-28,-19),edge+new Vector2(7,0),edge+new Vector2(-28,19)],Ink);
+            _caption.DrawColoredPolygon([edge+new Vector2(-24,-12),edge,edge+new Vector2(-24,12)],AcademyStyle.Gold);
+        }
         if (_compactCaption && !_hovered && !Focused && _intent.Length == 0 && !_placement)
         {
             var value = unit.ShieldPoints > 0 ? $"{hp}/{max}  +{unit.ShieldPoints}盾" : $"{hp}/{max}";
@@ -281,11 +363,12 @@ public partial class UnitSlot
         Strip(x+1,y+68,width-14,7,new Color("455067"),1);
         if (ratio > .01f) Strip(x+1,y+68,(width-14)*ratio,7,tone,1);
         for (var i = 1; i < 5; i++) Strip(x+1+(width-14)*i/5f,y+68,4,7,Ink,2);
+        bool showPreview = _preview.Length > 0 && !_turnPreview;
         var note = Previewing ? (GetViewport().GuiIsDragging() ? "松开部署" : "点击部署")
-            : _preview.Length > 0 ? DisplayText : _placement ? "已驻守" : StatusSummary(unit);
+            : showPreview ? DisplayText : _placement ? "已驻守" : StatusSummary(unit);
         if (note.Length > 0)
         {
-            Strip(x+10,y-34,width-14,32,_preview.Length>0 ? new Color("ffcf78") : tone,7);
+            Strip(x+10,y-34,width-14,32,showPreview ? new Color("ffcf78") : tone,7);
             Type(note,x+14,y-11,17,Ink,width-32,true);
         }
         if (_intent.Length > 0 && !_placement)

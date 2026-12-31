@@ -32,7 +32,7 @@ public static class ReliefProgress
     private static bool HasEarlierProgress()
     {
         // 兼容旧版存档。只访问菜单、修改设置、生成空学院档案都不算玩过。
-        if (StoryRun.Latest() != null || DeckPresetStore.LegacyCardIds().Any()) return true;
+        if (LegacyCampaign.HasProgress() || DeckPresetStore.LegacyCardIds().Any()) return true;
         var academy = PlayerProgress.Read();
         if (academy.RecruitedCards.Count > 0 || academy.Claims.Count > 0 ||
             academy.Heroes.Values.Any(h => h.Ranks.Count > 0)) return true;

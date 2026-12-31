@@ -231,9 +231,9 @@ public static class PlayerProgress
         var profile = new AcademyProfile();
         // Keep old saved decks playable when card ownership is introduced.
         profile.RecruitedCards.UnionWith(DeckPresetStore.LegacyCardIds());
-        var cleared = Enumerable.Range(1, StoryRun.SlotCount).Select(StoryRun.ReadSlot)
+        var cleared = Enumerable.Range(1, LegacyCampaign.SlotCount).Select(LegacyCampaign.ReadSlot)
             .Where(save => save != null).SelectMany(save => save!.ClearedStages).Distinct();
-        foreach (var stageId in cleared.Where(id => StoryRun.FindStage(id) != null))
+        foreach (var stageId in cleared.Where(id => id is >= 1 and <= LegacyCampaign.StageCount))
         {
             profile.Claims.Add($"clear:story:{stageId}");
             Credit(profile, 18);

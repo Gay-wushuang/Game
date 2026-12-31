@@ -33,7 +33,7 @@ public partial class TrainingArena
     {
         if (_reliefPick is not { } pick) return;
         if (pick.Options.Contains(slot)) pick.Result.TrySetResult(slot.SlotIndex);
-        else BattleHint = $"选另一名同伴接防。{pick.Target.Name}正被瞄准。";
+        else ShowInputMistake($"选另一名同伴接防。{pick.Target.Name}正被瞄准。");
     }
 
     private bool HasReliefPassive(string key) =>
@@ -53,7 +53,7 @@ public partial class TrainingArena
     {
         _objective.Text = "《背刺》发动　·　选人接防";
         _forecast.Text = $"{pick.Attacker.Name} → {pick.Target.Name}";
-        _lesson.Visible = true;
+        _lesson.Visible = !UseReliefOpening;
         _lesson.Text = "比较两人的剩余生命，点亮起的角色接防。";
         _forecast.AddThemeColorOverride("font_color", AcademyStyle.Gold);
         foreach (var slot in _allies.Where(s => s.Unit?.Alive == true))
@@ -79,6 +79,7 @@ public partial class TrainingArena
             CanRetaliate = original.CanRetaliate, RetaliationRatio = original.RetaliationRatio
         };
         copy.RuntimeFlags.UnionWith(original.RuntimeFlags);
+        foreach (var entry in original.RuntimeInts) copy.RuntimeInts[entry.Key] = entry.Value;
         return copy;
     }
 
@@ -88,7 +89,7 @@ public partial class TrainingArena
         UnitState? Project(UnitSlot slot) =>
             ally != null && slot == _allies[_allyIndex] ? ally :
             enemy != null && slot == _enemies[_enemyIndex] ? enemy : slot.Unit;
-        var ready = _enemies.Where(s => s.Unit is { Alive:true, CanAttack:true });
+        var ready = _enemies.Where(s => CanAttack(s.Unit, nextTurn:true));
         var best = BestTrainingAttack(ready, Project, freshTurn:true);
         return best.Score > 0 ? new(best.Attacker, best.Defender, best.Attacker.Unit!, Project(best.Defender)!) : null;
     }
@@ -113,7 +114,8 @@ public partial class TrainingArena
             DamageResolution.Apply(new(null, enemy, _pendingCard, amount), DamageResolution.ModifyNormalDamage(enemy, amount, _battle.Turn));
             return true;
         }
-        if (_pendingCard != null || _allyIndex < 0 || _ap <= 0 || !CanAttack(_allies[_allyIndex].Unit)) return false;
+        if (_pendingCard != null || _skillAim != null || _allyIndex < 0 ||
+            !CanPreviewReliefAttack(_allies[_allyIndex].Unit)) return false;
         var attacker = _allies[_allyIndex].Unit!;
         var counter = Retaliation(attacker, target);
         // 反伤会提前触发己方伤害响应，此时只预告当前锁定，不提前翻开伏牌。
@@ -139,10 +141,27 @@ public partial class TrainingArena
 
     private bool CanRedirect => HasReliefPassive("REDIRECT_ATTACK") && _allies.Count(s => s.Unit?.Alive == true) > 1;
 
+    private bool CanPreviewReliefAttack(UnitState? actor) => _ap > 0 && !PlayerHeroesRestricted && CanAttack(actor);
+
+    private bool ReliefSkillReady(UnitState actor, int index = 0) =>
+        HeroSkillError(actor, index, false, checkTarget:false).Length == 0;
+
+    private bool HasReliefLink => _battle.PlayerUnits.Concat(_battle.EnemyUnits).Any(u => u.LinkTurns > 0);
+
+    // 只称为预计接防。必须等实际出剑，且轮初的目标仍然存活，才会在 RecordReliefAttack 记数。
+    private UnitState? ReliefWard(Threat hit) =>
+        _act == 1 && !Caged && !CanRedirect && _watchTarget >= 0 && _watchTarget != hit.Target.SlotIndex &&
+        hit.Target.SlotIndex is 0 or 1 && _allies[_watchTarget].Unit is { Alive:true } ward ? ward : null;
+
+    private bool FatalFirstHit(Threat hit) => !Caged && !CanRedirect &&
+        !HasReliefPassive("CANCEL_DAMAGE") && !HasReliefPassive("SUBSTITUTION") &&
+        !HasReliefPassive("REVIVE_WITH_PENALTY") &&
+        PreviewHpDamage(hit.Victim, BattleRules.CalculateAttackValue(hit.Attacker, hit.Victim)) >= hit.Victim.Hp;
+
     private void DrawReliefThreat()
     {
         var now = FirstThreat();
-        bool projected = ProjectAction(out var ally, out var enemy);
+        bool projected = ProjectAction(out var ally, out var enemy) && !_turnPreview.Visible;
         var hit = projected ? FirstThreat(ally,enemy) : now;
         if (projected && enemy is { Alive:false } && (_act==2 || _enemyIndex==1))
         {
@@ -166,7 +185,8 @@ public partial class TrainingArena
         var after = ReliefHit(hit.Attacker, hit.Victim);
         var tone = CanRedirect ? AcademyStyle.Mint : after.Contains("致命") ? Danger : Plan;
         hit.Source.SetBattleIntent((projected ? "预览" : "首攻") + "   →   " + hit.Victim.Name, tone);
-        hit.Target.SetBattleIntent(CanRedirect ? "背刺待命 · 可改向" : $"锁定　{after}", tone);
+        string role = ReliefWard(hit) != null ? "接防" : "锁定";
+        hit.Target.SetBattleIntent(CanRedirect ? "背刺待命 · 可改向" : $"{role}　{after}", tone);
         _forecast.Text = projected && now != null && hit.Target != now.Target
             ? $"{when}改选　{now.Victim.Name} → {hit.Victim.Name}"
             : (projected ? when + "　" : "首攻　") + $"{hit.Name} → {hit.Victim.Name}";

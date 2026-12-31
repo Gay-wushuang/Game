@@ -69,9 +69,8 @@ public partial class TrainingArena
 
     private void LeaveChapter()
     {
-        var target = ReliefSession.Story ? SceneRouter.Scenes.MainMenu : SceneRouter.Scenes.Prepare;
         ReliefSession.Clear();
-        SceneRouter.Instance.ReturnTo(target);
+        SceneRouter.Instance.ReturnTo(SceneRouter.Scenes.MainMenu);
     }
 
     private void PlaceSurvivors(BattleSave prior)
@@ -155,7 +154,7 @@ public partial class TrainingArena
                     ? (ScoutId, _journey.ScoutBreak ? "我抄过这条走廊。名册就在里头。" : "名册上还有没撤走的人。")
                     : (first, Present(_journey.OrderHolder) ? "令还在。走这条廊，别惊动门卫。" : "军令丢在北门了。先找撤离的人。"),
                 Present(PriestId) ? (PriestId,"别出声。里面有人在撕纸。") : (first,"等一下。前面有动静。"),
-                (Present(IronId) ? IronId : first,"等等，门后有脚步。往后退！"));
+                (Present(IronId) ? IronId : first,"等等，门后的脚步——"));
         }
         else
         {

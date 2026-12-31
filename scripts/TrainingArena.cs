@@ -35,7 +35,6 @@ public partial class TrainingArena : Control
 		return true;
 	}
 	private AcceptDialog _resultDialog = null!;
-	private Button _nextStageButton = null!;
 	private BattleScenario? _scenario;
 	private BattleRuleset _rules = new();
 	private bool _roundLimitReached;
@@ -46,7 +45,7 @@ public partial class TrainingArena : Control
 	private IReadOnlyDictionary<string, string> _research = new Dictionary<string, string>();
 	private ulong _battleStartedAt;
 	private long _elapsedBeforeResume;
-	private string BattleTitle => _scenario?.Name ?? StoryRun.CurrentStage?.Name ?? "训练场";
+	private string BattleTitle => _scenario?.Name ?? "训练场";
 	private long BattleElapsedSeconds => _elapsedBeforeResume + (long)((Time.GetTicksMsec() - _battleStartedAt) / 1000);
 
 	public override void _Ready()
@@ -67,10 +66,10 @@ public partial class TrainingArena : Control
 		if (pendingSave != null)
 		{
 			BattleScenarioSession.Clear();
-			StoryRun.RestoreBattle(pendingSave.CampaignSlot, pendingSave.StageId);
+			ReliefSession.Clear();
 			TrainingOpponent.Restore(content, pendingSave.TrainingOpponentIds);
 		}
-		if (ReliefSession.Active && pendingSave == null && StoryRun.IsTraining && BattleScenarioSession.Current == null)
+		if (ReliefSession.Active && pendingSave == null && BattleScenarioSession.Current == null)
 			_relief = GD.Load<ReliefChapter>("res://data/story/relief.tres");
 		_scenario = _relief?.Scenario() ?? BattleScenarioSession.Current;
 		BuildResultDialog();
@@ -80,7 +79,7 @@ public partial class TrainingArena : Control
 		// 无界面对局不创建音乐轨道，避免击破与升星事件在批量测试中启动后台音频。
 		if (DisplayServer.GetName() != "headless") { _bgm = new BattleBgm(); AddChild(_bgm); }
 		if (pendingSave != null) RestoreSave(pendingSave);
-		if (_scenario != null || !StoryRun.IsTraining) ConfigureScenarioControls();
+		if (_scenario != null) ConfigureScenarioControls();
 		if (_relief == null) _stage.Open();
 		if (_bgm != null)
 		{
@@ -158,7 +157,7 @@ public partial class TrainingArena : Control
 		else if (key.Keycode is Key.Q or Key.E)
 		{
 			if (key.ShiftPressed || _bookmark.Expanded || !CanChooseSkill) return;
-			if (_allyIndex < 0) BattleHint = "先选我方英雄，再按 Q 或 E 选择技能";
+			if (_allyIndex < 0) ShowInputMistake("先选我方英雄，再按 Q 或 E 选择技能");
 			else OpenSkillDialog(key.Keycode == Key.Q ? 0 : 1);
 		}
 		else
@@ -191,6 +190,8 @@ public partial class TrainingArena : Control
 		{
 			_draggingTargetCard = false;
 			RefreshBattleInfo();
+			if (_relief != null && !GetViewport().GuiIsDragSuccessful() && !BattleInputLocked)
+				ShowInputMistake("没有出牌。拖到亮起的人物上，或点牌再点人物预览。");
 		}
 		else if (what == NotificationDragEnd && _draggingHero)
 		{
@@ -296,9 +297,8 @@ public partial class TrainingArena : Control
 		_research = _scenario == null ? PlayerProgress.ReadResearchLoadout() : new Dictionary<string, string>();
 		_roundLimitReached = false;
 		_forfeited = false;
-		var stage = StoryRun.CurrentStage;
-		_rules = _scenario?.Rules ?? StoryRules(stage);
-		var freeTraining = stage == null && _scenario == null;
+		_rules = _scenario?.Rules ?? new BattleRuleset();
+		var freeTraining = _scenario == null;
 		var dummy = freeTraining && N<CheckButton>("DummyMode").ButtonPressed;
 		_heroBag.Clear(); _aiHeroBag.Clear();
 		var roster = content.ResolveTeam(GameSaveManager.SelectedHeroIds).ToArray();
@@ -317,9 +317,9 @@ public partial class TrainingArena : Control
 			}
 		}
 		if (_relief != null) _heroBag.Clear();
-		var foes = (_scenario?.EnemyMonsterPaths ?? stage?.Enemies ?? [])
+		var foes = (_scenario?.EnemyMonsterPaths ?? [])
 			.Select(path => _relief != null ? _reliefFoes[path] : MonsterDefinition.ForPath(path)).ToArray();
-		_dealSeed = _reliefShuffle ? (int)GD.Randi() : _scenario?.Seed ?? (stage == null ? 20260817 : 20260817 + stage.Id);
+		_dealSeed = _reliefShuffle ? (int)GD.Randi() : _scenario?.Seed ?? 20260817;
 		_battle.ResetRandom(_dealSeed);
 		_battle.ClearSlotUnits();
 		var selectedDeck = ResolveSelectedDeck();
@@ -362,9 +362,7 @@ public partial class TrainingArena : Control
 		if (_relief != null) SetReliefUnits();
 		SynchronizeBattleState();
 		CancelSelection(false);
-		AddLog($"[color=75d7ff]系统[/color] {(_scenario?.Rules.Description ?? stage?.Description ?? (dummy ? "三职业稻草人就位。" : "敌方持有 4 张英雄牌。"))}");
-		if (_scenario == null && stage?.Rules?.Description is { Length: > 0 } rulesText)
-			AddLog($"[color=ffcc66]关卡规则[/color] {rulesText}");
+		AddLog($"[color=75d7ff]系统[/color] {(_scenario?.Rules.Description ?? (dummy ? "三职业稻草人就位。" : "敌方持有 4 张英雄牌。"))}");
 		BattleHint = "从左侧拖出一名英雄，或点选英雄后选择空位";
 		RefreshAll();
 		if (_relief != null) BeginRelief();
@@ -373,18 +371,6 @@ public partial class TrainingArena : Control
 			AudioManager.Instance?.StopMusic();
 			_bgm.Start();
 		}
-	}
-
-	private static BattleRuleset StoryRules(StoryStage? stage)
-	{
-		if (stage?.Rules is { } rules) return rules;
-		string[] codes = stage?.Id switch
-		{
-			null or 1 => [],
-			2 => ["TA-003", "TA-006", "TA-009", "TP-009", "TP-002"],
-			_ => ["TA-003", "TA-005", "TA-006", "TA-012", "TA-025", "TP-001", "TP-002", "TP-009"],
-		};
-		return new() { EnemyCardCodes = codes };
 	}
 
 	private void ConfigureScenarioControls()
@@ -464,21 +450,19 @@ public partial class TrainingArena : Control
 		manager.PendingSave = save;
 		manager.SavingBecauseFull = true;
 		manager.PendingLoadAfterSave = 0;
-		SceneRouter.Instance.GoTo(SceneRouter.Scenes.LevelSelect);
+		SceneRouter.Instance.GoTo(SceneRouter.Scenes.BattleSaves);
 	}
 	private void OpenSaveManager()
 	{
 		if (BattleInputLocked) return;
 		GameSaveManager.Instance.PendingSave = CaptureSave(); GameSaveManager.Instance.SavingBecauseFull = false;
-		N<AcceptDialog>("SettingsDialog").Hide(); SceneRouter.Instance.GoTo(SceneRouter.Scenes.LevelSelect);
+		N<AcceptDialog>("SettingsDialog").Hide(); SceneRouter.Instance.GoTo(SceneRouter.Scenes.BattleSaves);
 	}
 	public BattleSave CaptureSave()
 	{
 		// 未确认的选牌只是预览，续战从可重新输入的局面开始。
 		return new BattleSave
 		{
-			CampaignSlot = StoryRun.ActiveSlot,
-			StageId = StoryRun.CurrentStage?.Id ?? 0,
 			RunId = _runId,
 			ActionPointsMaximum = _apMaximum,
 			ResearchLoadout = new(_research),
@@ -504,7 +488,7 @@ public partial class TrainingArena : Control
 			RuntimeFlags = new(_battle.RuntimeFlags),
 			SelectedDeckIds = ResolveSelectedDeck().Select(card => card.id.ToString()).ToList(),
 			SelectedHeroIds = _relief == null ? content.TeamIds(GameSaveManager.SelectedHeroIds) : [],
-			TrainingOpponentIds = StoryRun.IsTraining && _scenario == null ? TrainingOpponent.Capture() : [],
+			TrainingOpponentIds = _scenario == null ? TrainingOpponent.Capture() : [],
 			PlayerHeroBagIds = _heroBag.Select(hero => hero.Definition.id.ToString()).ToList(),
 			EnemyHeroBagIds = _aiHeroBag.Select(hero => hero.Definition.id.ToString()).ToList(),
 			PlayerSlots = _allies.Select(slot => SaveUnit(slot.Unit)).ToList(),
@@ -532,14 +516,6 @@ public partial class TrainingArena : Control
 		if (_relief != null)
 		{
 			foreach (var monster in _reliefFoes.Values) monsters[monster.id.ToString()] = monster;
-		}
-		else if (StoryRun.CurrentStage != null)
-		{
-			foreach (var path in StoryRun.Stages.SelectMany(stage => stage.Enemies).Distinct())
-			{
-				var monster = MonsterDefinition.ForPath(path);
-				if (monster != null) monsters.TryAdd(monster.id.ToString(), monster);
-			}
 		}
 		var legacyDummyMode = save.StageId == 0 && save.EnemySlots.Any(slot => slot != null && monsters.ContainsKey(slot.DefinitionId));
 		N<CheckButton>("DummyMode").SetPressedNoSignal(save.DummyMode ?? legacyDummyMode);
@@ -845,7 +821,12 @@ public partial class TrainingArena : Control
 		if (_pendingCard == null) ShowUnitDetail(slot);
 		else if (!RequiresUnitTarget(_pendingCard.Definition) || _cardSelection?.Phase == "TARGETS" ||
 			(_pendingCard.Definition.target_kind == CardDefinition.TargetKind.Enemy && !NeedsSource(_pendingCard.Definition)) ||
-			!CardApi.Eligible(slot.Unit)) return;
+			!CardApi.Eligible(slot.Unit))
+		{
+			if (_relief != null && _pendingCard.Definition.target_kind == CardDefinition.TargetKind.Enemy)
+				ShowInputMistake("这张牌要选上方敌人。右键可取消。");
+			return;
+		}
 		if (_pendingCard == null && _allyIndex == slot.SlotIndex && _enemyIndex < 0) return;
 		if (_pendingCard == null && _enemyIndex >= 0) ClearHeroPreview();
 		_allyIndex = slot.SlotIndex; _enemyIndex = -1;
@@ -861,7 +842,8 @@ public partial class TrainingArena : Control
 	private async void EnemyChosen(UnitSlot slot)
 	{
 		if (BattleInputLocked || slot.Unit?.Alive != true) return;
-		if (_choosingOrder) return;
+		if (_choosingOrder) { ShowInputMistake("军令只能交给下方亮起的同伴"); return; }
+		if (_pendingHero != null && _relief != null) { ShowInputMistake("把援军放到下方的空格里"); return; }
 		if (_skillAim is { } aim)
 		{
 			if (_allyIndex < 0 || _allies[_allyIndex].Unit != aim.Actor) { CancelSelection(); return; }
@@ -895,23 +877,31 @@ public partial class TrainingArena : Control
 				if (_enemyIndex == slot.SlotIndex) await RunBattleAction(() => UseEnemyCard(slot));
 				else PreviewEnemyCard(slot);
 			}
+			else if (_relief != null && _pendingCard.Definition.target_kind == CardDefinition.TargetKind.AllyHero)
+				ShowInputMistake("这张牌要选下方同伴。右键可取消。");
 			return;
 		}
 		if (BlockRestrictedHeroAction()) return;
-		if (_allyIndex < 0 || _allies[_allyIndex].Unit?.Alive != true) { BattleHint = "想要攻击，先选我方英雄，再点敌人"; return; }
+		if (_allyIndex < 0 || _allies[_allyIndex].Unit?.Alive != true) { ShowInputMistake("想要攻击，先选我方英雄，再点敌人"); return; }
 		if (_enemyIndex == slot.SlotIndex) { await ConfirmAttack(); return; }
 		if (_enemyIndex >= 0) ClearHeroPreview();
 		_enemyIndex = slot.SlotIndex;
 		UpdatePreview();
 		RefreshSelection();
 	}
-	private static bool CanAttack(UnitState? unit) => unit is { Alive: true, CanAttack: true }
-		&& (!unit.HasAttackedThisTurn || unit.ExtraAttacksRemaining > 0)
+	private static bool CanAttack(UnitState? unit, bool nextTurn = false) => unit is { Alive: true, CanAttack: true }
+		&& (nextTurn || !unit.HasAttackedThisTurn || unit.ExtraAttacksRemaining > 0)
 		&& unit.RuntimeInts.GetValueOrDefault("dormant") == 0 && !unit.RuntimeFlags.Contains("rest_no_attack");
 
 	private void UpdatePreview()
 	{
 		var a = _allies[_allyIndex].Unit!;
+		if (_relief != null && !CanPreviewReliefAttack(a))
+		{
+			// 仍保留选敌，允许已普攻的角色瞄准技能。
+			BattleHint = HeroSelectionHint(a);
+			return;
+		}
 		var targetSlot = TauntTarget(_enemies) ?? _enemies[_enemyIndex];
 		var d = targetSlot.Unit!;
 		int raw = BattleRules.CalculateAttackValue(a, d);
@@ -1060,7 +1050,7 @@ public partial class TrainingArena : Control
 		if (card.Definition.card_kind == CardDefinition.CardKind.Passive)
 		{
 			if (_battle.PassiveLimitError(card) is { Length: > 0 } reason) { BattleHint = reason; return; }
-			if (EffectiveCost(card) > _ap) { BattleHint = "行动点不足"; return; }
+			if (EffectiveCost(card) > _ap) { ShowInputMistake("行动点不足"); return; }
 			if (_pendingCard == card && _pendingCardTarget == -3) { await RunBattleAction(() => PlacePassive(card)); return; }
 			PrepareCardSelection(card, -3);
 			var passiveIndex = _deck.Hand.IndexOf(card);
@@ -1070,7 +1060,7 @@ public partial class TrainingArena : Control
 		}
 		if (!RequiresUnitTarget(card.Definition))
 		{
-			if (EffectiveCost(card) > _ap) { BattleHint = "行动点不足"; return; }
+			if (EffectiveCost(card) > _ap) { ShowInputMistake("行动点不足"); return; }
 			bool opensPicker = card.Definition.target_kind == CardDefinition.TargetKind.SelectCards &&
 				(card.Definition.handler_key != "DISCARD_DRAW_AP" || _deck.Hand.Count > 1 && !_battle.PreventsDiscard("player"));
 			if (_pendingCard == card && _pendingCardTarget == -2)
@@ -1087,7 +1077,7 @@ public partial class TrainingArena : Control
 			return;
 		}
 		var hasFreeSelfTarget = card.Definition.target_kind == CardDefinition.TargetKind.AllyHero && _allies.Any(slot => slot.Unit is { Alive: true, Id: "hero_role_3", Star: >= 5, FreeSelfCards: > 0 });
-		if (EffectiveCost(card) > _ap && !hasFreeSelfTarget) { BattleHint = "行动点不足"; return; }
+		if (EffectiveCost(card) > _ap && !hasFreeSelfTarget) { ShowInputMistake("行动点不足"); return; }
 		PrepareCardSelection(card, -1);
 		var side = card.Definition.target_kind == CardDefinition.TargetKind.Enemy && !NeedsSource(card.Definition) ? "敌方" : "我方";
 		BattleHint = $"点选{side}英雄，预览「{card.Definition.display_name}」的效果";
@@ -1522,7 +1512,7 @@ public partial class TrainingArena : Control
 			else if (IsTrainingDuel) await PlayTrainingAiTurn(playedDeployment ? 1 : 2);
 			else
 			{
-				var attacks = _rules.EnemyAttacks > 0 ? _rules.EnemyAttacks : _turn <= 4 ? 1 : 2;
+				var attacks = ScenarioAttackLimit;
 				for (var i = 0; i < attacks && await AiAttack(); i++) { }
 				for (var i = 0; i < _rules.EnemyCardsPerTurn && !_battle.IsFinished; i++) await AiUseCard();
 			}
@@ -1988,21 +1978,14 @@ public partial class TrainingArena : Control
 			.Select(slot => slot.Unit!.Name).ToArray();
 		_resultDialog.Title = data.Amount > 0 ? "胜利" : data.Amount < 0 ? "失败" : "平局";
 		AcademyStyle.Button(_resultDialog.GetOkButton(), compact: true, primary: true);
-		var supplies = StoryRun.CurrentStage is { } current
-			? PlayerProgress.CompleteBattle("story", current.Id.ToString(), _battle.Outcome, _turn, _runId)
-			: _scenario is { RewardSource.Length: > 0 } scenario
-				? PlayerProgress.CompleteBattle(scenario.RewardSource, scenario.RewardKey, _battle.Outcome, _turn, _runId)
-				: "";
-		var story = StoryRun.RecordOutcome(_battle.Outcome, _turn, (long)elapsed.TotalSeconds);
-		var reward = StoryRun.IsTraining ? "" : !story.Saved ? "\n故事进度保存失败。" : story.FirstClear
-			? $"\n首次通关，获得 {story.PointsAwarded} 点学院功勋。" : "";
-		if (story.FirstClear && StoryRun.CurrentStage is { } stage && StoryRun.ChapterFor(stage) is { } chapter && stage.Id == chapter.LastStageId)
-			reward += $"\n已完成章节「{chapter.Name}」。";
+		var supplies = _scenario is { RewardSource.Length: > 0 } scenario
+			? PlayerProgress.CompleteBattle(scenario.RewardSource, scenario.RewardKey, _battle.Outcome, _turn, _runId)
+			: "";
+		var reward = "";
 		if (_scenario?.Report?.Invoke(new(_battle.Outcome, _turn, BattleElapsedSeconds, survivors.Length)) is { Length: > 0 } report)
 			reward += $"\n{report}";
 		if (supplies.Length > 0) reward += $"\n{supplies}";
 		_resultDialog.DialogText = $"{resultText}\n\n第 {_turn} 回合　　用时 {(int)elapsed.TotalMinutes:00}:{elapsed.Seconds:00}\n存活英雄：{(survivors.Length == 0 ? "无" : string.Join("、", survivors))}{reward}";
-		_nextStageButton.Visible = story.NextStageId > 0;
 		if (GetTree().CurrentScene == this) _resultDialog.CallDeferred(Window.MethodName.PopupCentered);
 	}
 
@@ -2011,14 +1994,12 @@ public partial class TrainingArena : Control
 		_resultDialog = new AcceptDialog { Name = "BattleResult", Exclusive = true, MinSize = new Vector2I(440, 200), OkButtonText = "再次挑战" };
 		AddChild(_resultDialog);
 		_resultDialog.Confirmed += ResetTraining;
-		_nextStageButton = _resultDialog.AddButton("下一关", true, "next");
-		_resultDialog.AddButton(_scenario == null ? "返回关卡" : "返回模式", false, "stages");
+		_resultDialog.AddButton("返回模式", false, "modes");
 		_resultDialog.AddButton("返回主菜单", false, "main");
 		_resultDialog.CustomAction += action =>
 		{
 			_resultDialog.Hide();
-			if (action == "next" && StoryRun.CurrentStage is { } stage) StoryRun.SetPreview(stage.Id + 1);
-			var destination = action == "main" ? SceneRouter.Scenes.MainMenu : _scenario?.ReturnScene ?? (StoryRun.IsTraining ? SceneRouter.Scenes.ModeSelect : SceneRouter.Scenes.Map);
+			var destination = action == "main" ? SceneRouter.Scenes.MainMenu : _scenario?.ReturnScene ?? SceneRouter.Scenes.ModeSelect;
 			BattleScenarioSession.Clear();
 			SceneRouter.Instance.ReturnTo(destination);
 		};
@@ -2275,11 +2256,12 @@ public partial class TrainingArena : Control
 		if (_allies.Count(s => s.Unit is { Alive: true }) + _enemies.Count(s => s.Unit is { Alive: true }) >= 10) _bgm?.ActivateLayer();
 		_turnControl.SetActionPoints(_ap, _apMaximum, !HasObviousLegalAction());
 		RefreshHeroList();
+		var threatSummary = RefreshThreats();
 		foreach (var slot in _allies.Concat(_enemies)) slot.Refresh();
 		UpdatePile("DrawPile", "抽牌堆", _deck.DrawPile.Count);
 		UpdatePile("DiscardPile", "弃牌堆", _deck.DiscardPile.Count);
 		UpdatePile("CatalogButton", "本场锦囊总览", ResolveSelectedDeck().Count);
-		N<Button>("EndTurnButton").TooltipText = RequiresHeroDeployment() && _relief == null ? "本回合必须先部署一名英雄" : "结束当前回合";
+		N<Button>("EndTurnButton").TooltipText = RequiresHeroDeployment() && _relief == null ? "本回合必须先部署一名英雄" : "结束当前回合" + threatSummary;
 		_passiveGate.SetCards(_battle.Passives);
 		Clear(_hand);
 		foreach (var card in _deck.Hand)
@@ -2355,7 +2337,7 @@ public partial class TrainingArena : Control
 		var validSide = slot.Side == "enemy"
 			? target is CardDefinition.TargetKind.Enemy or CardDefinition.TargetKind.AnyUnit or CardDefinition.TargetKind.AllyEnemyPair
 			: RequiresUnitTarget(card.Definition) && target != CardDefinition.TargetKind.Enemy;
-		if (!validSide) { BattleHint = "这张牌不能用在这里，请换个目标"; return; }
+		if (!validSide) { ShowInputMistake("这张牌不能用在这里，请换个目标"); return; }
 		ChooseCard(card);
 		await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 		if (_pendingCard != card) return;

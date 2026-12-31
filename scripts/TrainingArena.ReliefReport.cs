@@ -34,8 +34,7 @@ public partial class TrainingArena
                 !Present(PriestId) ? "荆铁把月杖绑上盾，示意传令兵照亮书库的门。" : "圣像倒下，书库门开了。有人正在涂去值班簿上的名字。";
             summary += _journey.ScoutBreak ? $"斥候抄近路，书记少 {book.ScoutAdvantage} 血。" : $"幸存者回复 {book.RestHp} 生命。";
         }
-        bool story = ReliefSession.Story;
-        string action = FinalScene ? _journey.Test ? "返回原战局" : !_endingSaved ? "重试保存" : story ? "返回主菜单" : "返回备战" :
+        string action = FinalScene ? _journey.Test ? "返回原战局" : !_endingSaved ? "重试保存" : "返回主菜单" :
             _act==1 ? "进入书库" : "登上钟楼";
         var cast = new List<string>{IronId,PriestId,ScoutId};
         if (_journey.Joined) cast.Add(FanId);

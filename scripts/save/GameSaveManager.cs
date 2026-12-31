@@ -25,6 +25,7 @@ public partial class GameSaveManager : Node
 
     public bool HasSave(int slot) => File.Exists(SlotPath(slot));
     public bool HasReadableSave(int slot) => Read(slot) != null;
+    public bool CanResume(int slot) => Read(slot) is { IsRetiredCampaign: false };
     public int FirstEmptySlot() => Enumerable.Range(1, SlotCount).FirstOrDefault(slot => !HasSave(slot));
 
     public bool Write(int slot, BattleSave save) => WriteSaveFile(SlotPath(slot), save);
@@ -49,17 +50,23 @@ public partial class GameSaveManager : Node
     public string Describe(int slot)
     {
         var save = Read(slot);
+        if (save is { IsRetiredCampaign: true }) return $"旧战役 · 已下线\n{save.SavedAt}";
         if (save != null) return $"第 {save.Turn} 回合 · AP {save.ActionPoints}\n{save.SavedAt}";
         return HasSave(slot) ? "存档损坏，无法读取" : "空存档";
     }
 
     public BattleSave? ConsumePendingLoad()
     {
-        if (ResumePendingSave && PendingSave != null) { ResumePendingSave = false; var pending = PendingSave; PendingSave = null; return pending; }
+        if (ResumePendingSave && PendingSave is { } pending)
+        {
+            ResumePendingSave = false;
+            PendingSave = null;
+            return pending.IsRetiredCampaign ? null : pending;
+        }
         if (PendingLoadSlot <= 0) return null;
         var slot = PendingLoadSlot;
         PendingLoadSlot = 0;
-        return Read(slot);
+        return Read(slot) is { IsRetiredCampaign: false } saved ? saved : null;
     }
 
     private static string SlotPath(int slot)
@@ -113,6 +120,7 @@ public sealed class BattleSave
     public string SavedAt { get; set; } = "";
     public int CampaignSlot { get; set; }
     public int StageId { get; set; }
+    [JsonIgnore] public bool IsRetiredCampaign => StageId > 0;
     public string RunId { get; set; } = "";
     public int? ActionPointsMaximum { get; set; }
     public Dictionary<string, string>? ResearchLoadout { get; set; }

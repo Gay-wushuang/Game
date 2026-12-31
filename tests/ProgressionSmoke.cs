@@ -110,16 +110,13 @@ public partial class ProgressionSmoke : Node
         lab.QueueFree();
         await Frame();
 
-        StoryRun.StartTraining();
         BattleScenarioSession.Clear();
         GameSaveManager.SelectedHeroIds.Clear();
         GameSaveManager.SelectedHeroIds.AddRange(["hero_role_1", "hero_role_5", "hero_role_7", "hero_role_6"]);
         await CheckActualHeroDeployment(hero, expectedShield: 16);
-        Check(StoryRun.OpenSlot(1) && StoryRun.SelectStage(1), "无法创建研发验证用故事档案");
-        await CheckActualHeroDeployment(hero, expectedShield: 16);
         BattleScenarioSession.Start(new BattleScenario("标准模式研发验证", SceneRouter.Scenes.ModeSelect)
         {
-            EnemyMonsterPaths = StoryRun.Stages[0].Enemies,
+            EnemyMonsterPaths = ChallengeRun.Definitions[0].Opponents,
         });
         await CheckActualHeroDeployment(hero, expectedShield: 0);
         BattleScenarioSession.Clear();
@@ -154,8 +151,9 @@ public partial class ProgressionSmoke : Node
         System.Environment.SetEnvironmentVariable("RULE_EVOLUTION_PROFILE_PATH", oldFolder);
         Check(PlayerDataFile.Write(Path.Combine(oldFolder, "decks.json"), new { ActiveId = oldDeck.Id, Presets = new[] { oldDeck } }),
             "无法建立用于迁移测试的旧卡组");
-        Check(StoryRun.OpenSlot(1) && StoryRun.SelectStage(1) &&
-            StoryRun.RecordOutcome(BattleOutcome.PlayerVictory, 3, 30).Saved && StoryRun.CopySlot(1, 2), "无法建立用于迁移测试的旧故事档案");
+        var legacyCampaign = new CampaignSave { ClearedStages = [1] };
+        Check(PlayerDataFile.Write(Path.Combine(oldFolder, "campaign_1.json"), legacyCampaign) &&
+            PlayerDataFile.Write(Path.Combine(oldFolder, "campaign_2.json"), legacyCampaign), "无法建立用于迁移测试的旧故事档案");
         var migrated = DeckPresetStore.Active(cards);
         Check(migrated.Id == oldDeck.Id && migrated.CardIds.SequenceEqual(oldDeck.CardIds) &&
             migrated.HeroIds.SequenceEqual(["hero_role_1", "hero_role_2", "hero_role_3", "hero_role_4"]),
@@ -163,7 +161,6 @@ public partial class ProgressionSmoke : Node
         Check(PlayerProgress.EnsureProfile() && PlayerProgress.Read().Supplies == PlayerProgress.StartingSupplies + 18, "旧故事多档案录入了重复首通奖励");
         Check(DeckPresetStore.Delete(oldDeck.Id) && DeckPresetStore.IsPlayable(cards, oldDeck.CardIds),
             "移除旧卡组后错误地收回了已迁移锦囊");
-        StoryRun.StartTraining();
     }
 
     private async Task CheckActualHeroDeployment(HeroDefinition hero, int expectedShield)
@@ -173,7 +170,7 @@ public partial class ProgressionSmoke : Node
         await Frame();
         var opening = arena.CaptureSave();
         Check(opening.PlayerHeroBagIds.SequenceEqual(GameSaveManager.SelectedHeroIds), "普通训练或关卡没有带入所选编队");
-        if (BattleScenarioSession.Current != null || StoryRun.CurrentStage != null)
+        if (BattleScenarioSession.Current != null)
             Check(opening.EnemyHeroBagIds.Count == 0 && opening.EnemySlots.Any(slot => slot != null), "怪物关卡被错误替换成镜像阵容");
         Press(arena.GetNode<Button>("%HeroBag"));
         var choice = arena.GetNode<Container>("%HeroList").GetChildren().OfType<Button>()

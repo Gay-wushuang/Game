@@ -66,41 +66,6 @@ offset_top = 60.0
 offset_right = 270.0
 offset_bottom = 132.0
 
-[node name="Level1" parent="." instance=ExtResource("3_btn")]
-unique_name_in_owner = true
-offset_left = 120.0
-offset_top = 201.0
-offset_right = 660.0
-offset_bottom = 285.0
-
-[node name="Level2" parent="." instance=ExtResource("3_btn")]
-unique_name_in_owner = true
-offset_left = 120.0
-offset_top = 303.0
-offset_right = 660.0
-offset_bottom = 381.0
-
-[node name="Level3" parent="." instance=ExtResource("3_btn")]
-unique_name_in_owner = true
-offset_left = 120.0
-offset_top = 405.0
-offset_right = 660.0
-offset_bottom = 477.0
-
-[node name="Level4" parent="." instance=ExtResource("3_btn")]
-unique_name_in_owner = true
-offset_left = 120.0
-offset_top = 507.0
-offset_right = 660.0
-offset_bottom = 573.0
-
-[node name="Level5" parent="." instance=ExtResource("3_btn")]
-unique_name_in_owner = true
-offset_left = 120.0
-offset_top = 609.0
-offset_right = 660.0
-offset_bottom = 669.0
-
 [node name="Save1" type="Button" parent="."]
 theme_type_variation = &"DenseButton"
 offset_left = 120.0

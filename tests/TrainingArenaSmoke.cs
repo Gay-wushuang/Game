@@ -17,6 +17,17 @@ public partial class TrainingArenaSmoke : Node
     {
         BattleOutcomeTest.Run();
         BattleSaveFileTest.Run();
+        var victim = new UnitState { Hp = 8, MaxHp = 10, ShieldPoints = 2 };
+        var weak = new UnitState { Attack = 4, Hp = 1 };
+        var strong = new UnitState { Attack = 6, Hp = 1 };
+        Check(TrainingArena.ThreatPair(victim, [weak, strong], 1, 1).First == null, "AP limit");
+        Check(TrainingArena.ThreatPair(victim, [strong], 2, 1).First == null, "no repeat attacker");
+        Check(TrainingArena.ThreatPair(victim, [weak, strong], 2, 1).Second == strong, "focus through shield");
+        strong.Attack = 10;
+        Check(TrainingArena.ThreatPair(victim, [weak, strong], 2, 1) == (strong, null), "single hit priority");
+        victim.RuntimeInts["cicada_rounds"] = 1;
+        Check(TrainingArena.ThreatPair(victim, [strong], 1, 1).First == null, "lethal prevention");
+        Check(victim.Hp == 8 && victim.ShieldPoints == 2 && victim.RuntimeInts.ContainsKey("cicada_rounds"), "preview mutated board");
 
 		var catalog = CardCatalog.Load(); var selectedIds = catalog.Where(card => card.card_kind == CardDefinition.CardKind.Active).Take(10).Concat(catalog.Where(card => card.card_kind == CardDefinition.CardKind.Passive).Take(5)).Select(card => card.id.ToString()).ToList();
 		GameSaveManager.SelectedDeckIds.Clear(); GameSaveManager.SelectedDeckIds.AddRange(selectedIds);
@@ -88,7 +99,7 @@ public partial class TrainingArenaSmoke : Node
         for (var i = 0; i < 3; i++)
         {
             var dummySlot = arena.GetNode<HBoxContainer>("%EnemyRow").GetChild<UnitSlot>(i);
-            CheckSlotPortrait(dummySlot, $"res://assets/art/monsters/training_{i + 1}_battle.png", flipped: true);
+            CheckSlotPortrait(dummySlot, $"res://assets/art/monsters/training_{i + 1}_battle_flat_cel.png", flipped: true);
         }
         Check(arena.RequiresHeroDeployment(), "有英雄牌和空位时必须部署英雄"); arena.GetNode<Button>("%EndTurnButton").EmitSignal(Button.SignalName.Pressed); await Frame(); Check(arena.GetNode<Label>("%Status").Text.Contains("必须先部署"), "未部署英雄时结束回合没有被阻止");
         arena.GetNode<Button>("%HeroBag").EmitSignal(Button.SignalName.Pressed); await Frame(); var heroButton = arena.GetNode<Container>("%HeroList").GetChildren().OfType<Button>().First(); heroButton.EmitSignal(Button.SignalName.Pressed);
@@ -171,7 +182,7 @@ public partial class TrainingArenaSmoke : Node
         Check(beforeExplosion > 0 && restoredRabbit is { Alive: true, CanAttack: false, CanRetaliate: false, CardTargetable: false, CountsForOutcome: false },
             "续战应恢复活兔子和召唤物限制");
         CheckSlotPortrait(restored.GetNode<HBoxContainer>("%EnemyRow").GetChild<UnitSlot>(3),
-            "res://assets/art/monsters/rabbit_battle.png", flipped: true);
+            "res://assets/art/monsters/rabbit_battle_flat_cel.png", flipped: true);
         Check(restoredBattle.PlayerDeck.Hand.All(card => card.Zone == CardInstance.ZoneKind.Hand) &&
             restoredBattle.Passives.All(passive => passive.Card.Zone == CardInstance.ZoneKind.Set),
             "续战应恢复卡牌的手牌和战门区域");
@@ -184,30 +195,13 @@ public partial class TrainingArenaSmoke : Node
         CheckGuardArmor(restored, restoredBattle);
         restored.QueueFree(); await Frame();
 
-        StoryRun.RestoreBattle(2, 3);
-        var battleScene = GD.Load<PackedScene>("res://scenes/training_arena.tscn");
-        var story = battleScene.Instantiate<TrainingArena>();
-        AddChild(story); await Frame();
-        var storyBoss = story.GetNode<HBoxContainer>("%EnemyRow").GetChild<UnitSlot>(0).Unit!;
-        storyBoss.Hp -= 7;
-        var bossId = storyBoss.Id;
-        var bossHp = storyBoss.Hp;
-        var storyCheckpoint = story.CaptureSave();
-        Check(storyCheckpoint is { CampaignSlot: 2, StageId: 3 } && storyCheckpoint.EnemyHeroBagIds.Count == 0,
-            "故事对局应保存档案、关卡和固定敌方阵容");
-        story.QueueFree(); await Frame();
-        StoryRun.StartTraining();
-        manager.PendingSave = JsonSerializer.Deserialize<BattleSave>(JsonSerializer.Serialize(storyCheckpoint));
+        var retired = JsonSerializer.Deserialize<BattleSave>(JsonSerializer.Serialize(suspended))!;
+        retired.CampaignSlot = 2;
+        retired.StageId = 3;
+        manager.PendingSave = retired;
         manager.ResumePendingSave = true;
-        var storyRestored = battleScene.Instantiate<TrainingArena>();
-        AddChild(storyRestored); await Frame();
-        var restoredBoss = storyRestored.GetNode<HBoxContainer>("%EnemyRow").GetChild<UnitSlot>(0).Unit;
-        Check(StoryRun.ActiveSlot == 2 && StoryRun.CurrentStage?.Id == 3 && restoredBoss is not null &&
-            restoredBoss.Id == bossId && restoredBoss.Hp == bossHp &&
-            storyRestored.GetNode<Label>("%Title").Text.Contains("迷雾主宰"),
-            "故事对局读档必须恢复关卡、Boss 资源和实时生命值");
-        storyRestored.QueueFree(); await Frame();
-        StoryRun.StartTraining();
+        Check(manager.ConsumePendingLoad() == null && manager.PendingSave == null,
+            "旧九关战斗快照不能恢复到新模式");
     }
     private void CheckBattlePortraits(TrainingContent content)
     {
@@ -218,7 +212,7 @@ public partial class TrainingArenaSmoke : Node
         slot.Size = new Vector2(384, row.Size.Y);
         foreach (var hero in content.heroes)
         {
-            var path = $"res://assets/art/heroes/{hero.id}/{hero.id}_portrait_keyed.png";
+            var path = $"res://assets/art/heroes/{hero.id}/{hero.id}_portrait_flat_cel.png";
             Check(hero.artwork is { } art && art.ResourcePath == path && art == hero.battle_portrait &&
                 art.GetWidth() >= 512 && art.GetHeight() >= 1024, $"{hero.id} 的出战和图鉴立绘不一致或尺寸异常");
             var unit = new UnitState { Definition = hero, Hp = 1, MaxHp = 1 };
@@ -232,7 +226,7 @@ public partial class TrainingArenaSmoke : Node
             slot.Refresh();
             CheckSlotPortrait(slot, path, flipped: false, hero);
         }
-        // 旧像素资源仍可在没有高清立绘时按存活状态切换。
+        // 没有专用战斗立绘的定义仍可按存活状态切换贴图。
         var legacy = new HeroDefinition { idle_artwork = content.monsters[0].artwork, defeated_artwork = content.monsters[1].artwork };
         var previous = new UnitState { Definition = legacy, Hp = 1, MaxHp = 1 };
         slot.SetUnit(previous);
@@ -244,11 +238,11 @@ public partial class TrainingArenaSmoke : Node
         Check(slot.GetNode<TextureRect>("%CharacterSprite") is { Visible: false, Texture: null }, "清空阵位后仍残留旧立绘");
         row.QueueFree();
 
-        foreach (var path in StoryRun.Stages.SelectMany(stage => stage.Enemies).Distinct())
+        foreach (var path in ChallengeRun.Definitions.SelectMany(challenge => challenge.Opponents).Distinct())
         {
             var enemy = MonsterDefinition.ForPath(path);
             Check(ReferenceEquals(enemy, MonsterDefinition.ForPath(path)), "关卡怪物定义应在预览、备战和战场间复用");
-            CheckPortrait(enemy.artwork, $"res://assets/art/monsters/{enemy.id}_battle.png");
+            CheckPortrait(enemy.artwork, $"res://assets/art/monsters/{enemy.id}_battle_flat_cel.png");
         }
     }
 
@@ -322,7 +316,8 @@ public partial class TrainingArenaSmoke : Node
 
     private static void CheckPortrait(Texture2D? texture, string path)
     {
-        Check(texture?.ResourcePath == path && texture.GetSize() == new Vector2(128, 160), $"战斗立绘路径或尺寸错误：{path}");
+        Check(texture?.ResourcePath == path && texture.GetWidth() >= 512 && texture.GetHeight() >= 512,
+            $"战斗立绘路径或尺寸错误：{path}");
     }
 
     private static object? GetPrivate(object target, string name) => target.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(target);

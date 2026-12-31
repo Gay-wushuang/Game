@@ -1,7 +1,7 @@
 [gd_resource type="Resource" script_class="MonsterDefinition" load_steps=3 format=3]
 
 [ext_resource type="Script" path="res://scripts/data/MonsterDefinition.cs" id="1"]
-[ext_resource type="Texture2D" path="res://assets/art/monsters/orbit_wing_battle.png" id="2"]
+[ext_resource type="Texture2D" path="res://assets/art/monsters/orbit_wing_battle_flat_cel.png" id="2"]
 
 [resource]
 script = ExtResource("1")

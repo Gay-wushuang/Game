@@ -10,6 +10,7 @@ public partial class HeroDefinition : ContentDefinition
     [Export(PropertyHint.Range, "0,1,0.001")] public float portrait_center_x { get; set; } = .5f;
     [Export(PropertyHint.Range, "0,1,0.001")] public float portrait_eye_y { get; set; } = .222f;
     [Export(PropertyHint.Range, "0.5,1.5,0.01")] public float portrait_zoom { get; set; } = 1f;
+    [Export(PropertyHint.Range, "-0.2,0.2,0.01")] public float portrait_caption_offset { get; set; }
     [Export] public bool portrait_bleed_top { get; set; }
     [Export] public Texture2D? idle_artwork { get; set; }
     [Export] public Texture2D? attack_artwork { get; set; }

@@ -1,6 +1,6 @@
 [gd_resource type="Resource" script_class="HeroDefinition" load_steps=3 format=3]
 [ext_resource type="Script" path="res://scripts/data/HeroDefinition.cs" id="1"]
-[ext_resource type="Texture2D" path="res://assets/art/heroes/hero_role_8/hero_role_8_portrait_keyed.png" id="2"]
+[ext_resource type="Texture2D" path="res://assets/art/heroes/hero_role_8/hero_role_8_portrait_flat_cel.png" id="2"]
 [resource]
 script = ExtResource("1")
 id = &"hero_role_8"
@@ -10,8 +10,8 @@ tags = PackedStringArray("祭司", "灼烧", "群攻")
 artwork = ExtResource("2")
 custom_fields = {"leader_duration": 5}
 battle_portrait = ExtResource("2")
-portrait_center_x = 0.474
-portrait_eye_y = 0.175
+portrait_center_x = 0.463
+portrait_eye_y = 0.173
 portrait_zoom = 1.0
 idle_artwork = ExtResource("2")
 attack_artwork = ExtResource("2")

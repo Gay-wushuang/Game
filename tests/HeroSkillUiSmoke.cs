@@ -38,7 +38,6 @@ public partial class HeroSkillUiSmoke : Node
         var code = 0;
         try
         {
-            StoryRun.StartTraining();
             BattleScenarioSession.Clear();
             _view = new SubViewport { Size = new(1280, 720), GuiEmbedSubwindows = true };
             AddChild(_view);

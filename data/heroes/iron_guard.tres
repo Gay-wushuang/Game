@@ -1,6 +1,6 @@
 [gd_resource type="Resource" script_class="HeroDefinition" load_steps=3 format=3]
 [ext_resource type="Script" path="res://scripts/data/HeroDefinition.cs" id="1"]
-[ext_resource type="Texture2D" path="res://assets/art/heroes/hero_role_1/hero_role_1_portrait_keyed.png" id="2_portrait"]
+[ext_resource type="Texture2D" path="res://assets/art/heroes/hero_role_1/hero_role_1_portrait_flat_cel.png" id="2_portrait"]
 [resource]
 script = ExtResource("1")
 id = &"hero_role_1"
@@ -11,8 +11,8 @@ artwork = ExtResource("2_portrait")
 designer_notes = "依据 docs/角色人设/角色人设_01_先锋_荆铁_美少女版.md 与 docs/英雄类型/角色1.md"
 custom_fields = {"taunt_duration": 2, "leader_hp": 12, "leader_duration": 6}
 battle_portrait = ExtResource("2_portrait")
-portrait_center_x = 0.489
-portrait_eye_y = 0.157
+portrait_center_x = 0.472
+portrait_eye_y = 0.16
 portrait_zoom = 1.0
 idle_artwork = ExtResource("2_portrait")
 attack_artwork = ExtResource("2_portrait")

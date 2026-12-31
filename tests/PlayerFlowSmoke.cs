@@ -20,12 +20,11 @@ public partial class PlayerFlowSmoke : Node
         try
         {
             System.Environment.SetEnvironmentVariable(profileVariable, profile.FullName);
-            Check(ReliefProgress.Complete("北门覆灭"), "学院战役与挑战测试需要已走完第一章的档案");
+            Check(ReliefProgress.Complete("北门覆灭"), "挑战测试需要已走完第一章的档案");
             Engine.TimeScale = 5;
             if (OS.GetCmdlineUserArgs().Contains("--team-only")) SceneRouter.Instance.ReturnTo(SceneRouter.Scenes.MainMenu);
             else
             {
-                await PlayStory();
                 await PlayChallenges();
             }
             await PlaySelectedTeam();
@@ -181,72 +180,6 @@ public partial class PlayerFlowSmoke : Node
         GD.Print("[PASS] 训练对手原四人、新四人、随机四人、重开稳定及重新进入恢复同阵容");
     }
 
-    private async Task PlayStory()
-    {
-        var router = SceneRouter.Instance;
-        router.ReturnTo(SceneRouter.Scenes.MainMenu);
-        var menu = await Scene<MainMenu>();
-        var map = await OpenFirstCampaign(menu);
-        Press(map.GetNode<Button>("%Stage2"));
-        Check(map.GetNode<Button>("%PrepareButton").Disabled, "新故事档案不应提前解锁第二关");
-        var chapterPicker = map.GetNode<OptionButton>("%ChapterPicker");
-        chapterPicker.Select(1);
-        chapterPicker.EmitSignal(OptionButton.SignalName.ItemSelected, 1);
-        Check(map.GetNode<Button>("%Stage4").Visible && map.GetNode<Button>("%PrepareButton").Disabled,
-            "新故事档案不应提前解锁第二章");
-
-        var cleared = 0;
-        foreach (var stage in StoryRun.Stages)
-        {
-            chapterPicker = map.GetNode<OptionButton>("%ChapterPicker");
-            if (chapterPicker.Selected != stage.ChapterId - 1)
-                chapterPicker.EmitSignal(OptionButton.SignalName.ItemSelected, stage.ChapterId - 1);
-            Press(map.GetNode<Button>($"%Stage{stage.Id}"));
-            Press(map.GetNode<Button>("%PrepareButton"));
-            var prepare = await Scene<PrepareUi>();
-            Check(prepare.FindChild("TrainingOpponentPicker", true, false) == null, "故事关卡不应允许替换敌方");
-            Press(prepare.GetNode<Button>("%StartButton"));
-            await Scene<LoadingUi>();
-            var arena = await Scene<TrainingArena>();
-            await Until(() => !router.IsTransitioning, "加载转场完成");
-            Check(StoryRun.CurrentStage?.Id == stage.Id, "所选故事关卡与战斗关卡不一致");
-            Check(arena.CaptureSave().SelectedDeckIds.Count == 15, "预设卡组未进入实际对局");
-            Check(arena.CaptureSave().EnemySlots.Count(slot => slot is { Hp: > 0 }) == stage.Enemies.Count, "故事敌方阵容未实际加载");
-            var result = await WinWithPlayerActions(arena);
-            Check(result.Title.Contains("胜利"), $"第 {stage.Id} 关未取得胜利：{result.DialogText}");
-            var save = StoryRun.ReadSlot(1);
-            cleared++;
-            Check(save?.ClearedStages.Count == cleared && save.ClearedStages.Contains(stage.Id), $"第 {stage.Id} 关胜利未写入档案");
-            Check(save?.Merit == StoryRun.Stages.Take(cleared).Sum(s => s.FirstClearPoints), "首通功勋金额不一致");
-            GD.Print($"[PASS] 故事第 {stage.Id} 关实际通关，奖励及解锁已写入档案");
-
-            if (stage.Id == 1)
-            {
-                Press(result.GetOkButton());
-                await Until(() => !result.Visible && arena.CaptureSave().Turn == 1, "再次挑战重置对局");
-                result = await WinWithPlayerActions(arena);
-                Check(result.Title.Contains("胜利") && StoryRun.ReadSlot(1)?.Merit == stage.FirstClearPoints,
-                    "重打第一关后首通奖励不应重复发放");
-                GD.Print("[PASS] 再次挑战并保留首通奖励记录");
-            }
-
-            if (stage.Id == StoryRun.Stages.Count)
-            {
-                Press(ResultButton(result, "返回主菜单"));
-                menu = await Scene<MainMenu>();
-                map = await OpenFirstCampaign(menu);
-                Check(StoryRun.ReadSlot(1)?.ClearedStages.Count == StoryRun.Stages.Count, "重新打开故事档案后未保留通关进度");
-            }
-            else
-            {
-                var useNext = stage.Id == 1 || stage.Id == StoryRun.ChapterFor(stage).LastStageId;
-                Press(ResultButton(result, useNext ? "下一关" : "返回关卡"));
-                map = await Scene<MapUi>();
-                if (useNext) Check(StoryRun.PreviewStage?.Id == stage.Id + 1, "下一关按钮没有预选下一关");
-            }
-        }
-    }
-
     private async Task PlayChallenges()
     {
         var router = SceneRouter.Instance;
@@ -305,16 +238,6 @@ public partial class PlayerFlowSmoke : Node
         Press(ResultButton(timeoutResult, "返回主菜单"));
         await Scene<MainMenu>();
         GD.Print("[PASS] 疾行考核超时失败记录正确");
-    }
-
-    private async Task<MapUi> OpenFirstCampaign(MainMenu menu)
-    {
-        Press(menu.GetNode<Button>("StartButton"));
-        var modes = await Scene<ModeSelect>();
-        Press(modes.GetNode<Button>("%StoryButton"));
-        var levels = await Scene<LevelSelect>();
-        Press(levels.GetNode<Button>("%Campaign1"));
-        return await Scene<MapUi>();
     }
 
     private Task<AcceptDialog> WinWithPlayerActions(TrainingArena arena) => BattleWithPlayerActions(arena, waitOutTimer: false);

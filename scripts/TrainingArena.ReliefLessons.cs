@@ -18,7 +18,8 @@ public partial class TrainingArena
     private void CoachRelief()
     {
         _coachTimer?.Stop();
-        if (!_guide.ShowHints || BattleInputLocked || _reliefPick != null || _choosingOrder) return;
+        _speech.ClearTutorial();
+        if (!_guide.ShowHints || BattleInputLocked || _reliefPick != null || _choosingOrder || _skillAim != null) return;
         _coachIdle = _pendingCard == null && _pendingHero == null && _allyIndex < 0;
         if (_coachIdle && (_turn != 1 || _heardLessons.Contains("opening"))) return;
         if (!_coachIdle) _heardLessons.Add("opening");
@@ -29,7 +30,7 @@ public partial class TrainingArena
             _coachTimer.Timeout += OfferReliefHint;
         }
         // 给开场对白和快速换目标留出时间，不追着每次点击说话。
-        _coachTimer.Start(_coachIdle ? 5.4 : .38);
+        _coachTimer.Start(_coachIdle ? 5.4 : .85);
     }
 
     private void OfferReliefHint()
@@ -45,7 +46,7 @@ public partial class TrainingArena
         var (key, speaker, text) = ReliefHint();
         if (speaker == null || !_heardLessons.Add(key)) return;
         // 教学不记入日志或剧情树，后续正式对白可以立刻覆盖。
-        _speech.Say(speaker, text);
+        _speech.Say(speaker, text, tutorial:true);
     }
 
     private (string Key, UnitSlot? Speaker, string Text) ReliefHint()
@@ -61,12 +62,14 @@ public partial class TrainingArena
         if (_pendingHero != null) return ("slot", voice, "挑个空位，站过来。");
         if (_coachIdle)
         {
-            if (_act >= 2 && _heroBag.Count > 0) return ("opening",voice,"左边还有人等着上场。");
             if (_act == 3) return ("opening",voice,"留心。对面也有牌。");
-            if (_act == 2) return ("opening",voice,"先打谁，得想清楚。");
-            return scout != null && FirstThreat()?.Victim == scout.Unit && _deck.Hand.Any(c => c.Definition.design_code == "TA-006")
-                ? ("opening",scout,"能把那件甲拖给我吗？")
-                : ("opening",voice,"点张牌，先看能帮谁。");
+            if (_act == 2) return RequiresHeroDeployment()
+                ? ("opening",voice,"椿偶在左边等信号。")
+                : ("opening",voice,"他们只会让出一条路。");
+            if (_branch != 0) return default;
+            return scout != null && FirstThreat()?.Victim == scout.Unit && ReliefHandTile("TA-006") != null
+                ? ("opening",scout,"那一剑我扛不住。能借件甲吗？")
+                : ("opening",voice,"看他的剑尖，冲着谁？");
         }
 
         if (_pendingCard is { } card)
@@ -98,8 +101,8 @@ public partial class TrainingArena
                 "TA-010" => "多砍一剑，记得留1点。",
                 "TA-013" => "刚用过的牌也能找回。",
                 "TA-017" => "下一张主动牌能省点。",
-                "TA-023" when team.Any(s=>s.Unit!.LinkTurns > 0) => "斩断牵连，两边都疼。",
-                "TA-023" => "先看有谁被绑在一起。",
+                "TA-023" when HasReliefLink => "斩断牵连，两边都疼。",
+                "TA-023" => "还没绑上，先留着。",
                 "TA-027" => "要出手，趁休息前。",
                 "TP-001" => "小心反伤先耗掉它。",
                 "TP-004" => "趁还站着，先盖下它。",
@@ -123,14 +126,14 @@ public partial class TrainingArena
         if (chosen == null || actor is not { Alive:true }) return default;
         if (_enemyIndex >= 0 && _enemies[_enemyIndex].Unit is { Alive:true } enemy)
         {
-            if (actor.Id == PriestId && actor.Cooldown == 0 && actor.CeasefireTurns == 0)
-                return ("mark",chosen,"点技能，我能削弱他。");
-            if (!CanAttack(actor) || _ap < 1) return default;
+            if (!CanPreviewReliefAttack(actor)) return default;
             int loss = PreviewHpDamage(actor,Retaliation(actor,enemy));
             if (loss >= actor.Hp && !HasReliefPassive("CANCEL_DAMAGE") &&
                 !HasReliefPassive("SUBSTITUTION") && !HasReliefPassive("REVIVE_WITH_PENALTY"))
                 return ("fatal",chosen,"这一剑，我怕回不来。");
             if (loss > 0 && HasReliefPassive("CANCEL_DAMAGE")) return ("block",chosen,"反伤也会耗掉异议。");
+            if (actor.Id == PriestId && ReliefSkillReady(actor))
+                return ("mark",chosen,"点技能，我能削弱他。");
             if (loss > 0 && PreviewHpDamage(enemy,BattleRules.CalculateAttackValue(actor,enemy)) >= enemy.Hp)
                 return ("last",chosen,$"能补刀，我也掉{loss}血。");
             var relation = BattleRules.GetRelation(actor.Type,enemy.Type);
@@ -141,14 +144,14 @@ public partial class TrainingArena
                 _ => ("strike",chosen,"再点他，我就出手。")
             };
         }
-        if (actor.Id == IronId && actor.Cooldown == 0 && actor.CeasefireTurns == 0)
-            return ("taunt",chosen,"点技能，我来引开他。");
-        if (actor.Id == PriestId && actor.Cooldown == 0 && actor.CeasefireTurns == 0)
+        if (actor.Id == IronId && ReliefSkillReady(actor))
+            return ("taunt",chosen,"我敲两下盾，他就会看我。");
+        if (actor.Id == PriestId && ReliefSkillReady(actor))
             return ("aim",chosen,"先指给我看，要削弱谁？");
-        if (actor.Id == FanId && actor.Cooldown == 0 && actor.CeasefireTurns == 0)
+        if (actor.Id == FanId && ReliefSkillReady(actor))
             return ("blood",chosen,"开血价？会更疼哦。");
         if (!CanAttack(actor)) return ("spent",chosen,"这轮我出不了手了。");
-        if (_ap < 1) return ("zero",chosen,"没力气了，找找零费牌。");
+        if (_ap < 1 || PlayerHeroesRestricted) return default;
         return ("attack",chosen,"普攻花1点。点谁？");
     }
 }

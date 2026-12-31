@@ -35,11 +35,7 @@ public static class BattleScenarioSession
 {
     public static BattleScenario? Current { get; private set; }
 
-    public static void Start(BattleScenario scenario)
-    {
-        StoryRun.StartTraining();
-        Current = scenario;
-    }
+    public static void Start(BattleScenario scenario) => Current = scenario;
 
     public static void Clear() => Current = null;
 }

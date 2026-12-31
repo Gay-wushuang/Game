@@ -28,7 +28,7 @@ public partial class LoadingUi : Control
         content.AddChild(_progress);
         _ring.AttachMeter(content);
 
-        var name = StoryRun.CurrentStage?.Name ?? BattleScenarioSession.Current?.Name ?? "训练场";
+        var name = ReliefSession.Active ? "第一章 · 换防" : BattleScenarioSession.Current?.Name ?? "训练场";
         var title = PeripheralLayout.Label(name, 34, Colors.White);
         title.HorizontalAlignment = HorizontalAlignment.Center;
         AddChild(title);

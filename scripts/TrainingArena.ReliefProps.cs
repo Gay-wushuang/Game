@@ -80,7 +80,11 @@ public partial class TrainingArena
         if (_orderButton.Visible)
         {
             var reason = OrderHandoffBlock(holder!);
-            PlaceReliefProp(_orderButton,holder!, .38f, 144, .73f);
+            const int width = 144;
+            float x = .73f;
+            if (holder!.Unit?.Id == ScoutId)
+                x = Mathf.Min(.86f,1-(width*.5f+8)/Mathf.Max(holder.Size.X,width+16));
+            PlaceReliefProp(_orderButton,holder,.38f,width,x);
             _orderButton.Text = _choosingOrder ? "取消交令" : reason.Length == 0 ? "交接军令" : "持有军令";
             _orderButton.Disabled = reason.Length > 0 && !_choosingOrder;
             _orderButton.TooltipText = reason.Length > 0 ? reason :
@@ -89,12 +93,12 @@ public partial class TrainingArena
         if (_ledgerTag.Visible)
         {
             PlaceReliefProp(_ledgerTag,_enemies[0],.51f, 232);
-            _ledgerTag.Text = "名册在书记手中";
+            _ledgerTag.Text = "先破书记 · 夺回名册";
         }
         if (_exitTag.Visible)
         {
             PlaceReliefProp(_exitTag,_enemies[1],.51f, 232);
-            _exitTag.Text = "门卫封住撤离通道";
+            _exitTag.Text = $"先破门卫 · 转场多回 {_relief!.ShortcutHp} 血";
         }
         if (_orderResult.Visible)
         {

@@ -33,7 +33,6 @@ public partial class MainMenu : Control
         var exit = PeripheralLayout.Button("ExitButton", "退出游戏", () => GetTree().Quit());
         Place(exit, .042f, .705f, .157f, .765f);
 
-        var campaign = StoryRun.Latest();
         bool unlocked = ReliefProgress.Unlocked;
         if (!unlocked)
         {
@@ -45,8 +44,8 @@ public partial class MainMenu : Control
             }
             GetNode<Button>("StartButton").TooltipText = "第一章 · 换防";
         }
-        ProgressPanel(campaign, unlocked);
-        PlayerBar(campaign);
+        ProgressPanel(unlocked);
+        PlayerBar();
     }
 
     private void Menu(string name, string title, string icon, float top, string target)
@@ -63,7 +62,7 @@ public partial class MainMenu : Control
         Place(button, .042f, top, .228f, top + .074f);
     }
 
-    private void ProgressPanel(CampaignSave? campaign, bool unlocked)
+    private void ProgressPanel(bool unlocked)
     {
         var panel = Frame("ProgressPanel", "panel_outer");
         Place(panel, .745f, .064f, .963f, .32f);
@@ -84,9 +83,9 @@ public partial class MainMenu : Control
         }
         heading.AddChild(AcademyArt.Emblem("star", 36));
         heading.AddChild(Caption("游戏进度", 27, new Color(1, .86f, .57f)));
-        var lastStage = StoryRun.FindStage(campaign?.LastStage ?? 0);
-        column.AddChild(Caption($"故事通关　{campaign?.ClearedStages.Count ?? 0} / {StoryRun.Stages.Count}", 22));
-        column.AddChild(Caption($"最近游玩　{lastStage?.Name ?? "尚无记录"}", 20));
+        var endings = ReliefProgress.Endings;
+        column.AddChild(Caption($"《换防》已见结局　{endings.Count}", 22));
+        column.AddChild(Caption(endings.Count > 0 ? $"初次结局　{endings[0]}" : "北门第三夜", 20));
         var deck = Caption($"出战卡组　{DeckPresetStore.Active(CardCatalog.Load()).Name}", 20);
         deck.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
         deck.TooltipText = deck.Text;
@@ -94,7 +93,7 @@ public partial class MainMenu : Control
         column.AddChild(deck);
     }
 
-    private void PlayerBar(CampaignSave? campaign)
+    private void PlayerBar()
     {
         var panel = Frame("PlayerBar", "panel_inner");
         Place(panel, .016f, .865f, .984f, .985f);
@@ -103,8 +102,6 @@ public partial class MainMenu : Control
         panel.AddChild(row);
         row.AddChild(AcademyArt.Emblem("heroes"));
         row.AddChild(Caption("学院指挥官", 25));
-        row.AddChild(AcademyArt.Emblem("merit", 40));
-        row.AddChild(Caption($"故事功勋 {campaign?.Merit ?? 0}", 21));
         row.AddChild(new TextureRect
         {
             Texture = GD.Load<Texture2D>("res://assets/art/ui/common/currency_gold_64.png"),

@@ -1,7 +1,7 @@
 [gd_resource type="Resource" script_class="HeroDefinition" load_steps=3 format=3]
 
 [ext_resource type="Script" path="res://scripts/data/HeroDefinition.cs" id="1"]
-[ext_resource type="Texture2D" path="res://assets/art/story/relief/courier_portrait.png" id="2"]
+[ext_resource type="Texture2D" path="res://assets/art/story/relief/courier_portrait_flat_cel.png" id="2"]
 
 [resource]
 script = ExtResource("1")
@@ -11,9 +11,10 @@ description = "北门的传令兵，带着迟到的换防令赶来。他是斥�
 tags = PackedStringArray("斥候", "援军")
 artwork = ExtResource("2")
 battle_portrait = ExtResource("2")
-portrait_center_x = 0.468
-portrait_eye_y = 0.200
+portrait_center_x = 0.463
+portrait_eye_y = 0.146
 portrait_zoom = 1.0
+portrait_caption_offset = 0.15
 character_number = 101
 hero_type = 2
 max_hp = 20

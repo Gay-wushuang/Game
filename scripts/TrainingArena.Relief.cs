@@ -259,8 +259,9 @@ public partial class TrainingArena
         if (_defenses == 1 && drawn.Any(c => c.Definition.handler_key == "SELECT_FROM_PILES") &&
             _deck.DiscardPile.Any(c => c.Definition.handler_key == "REDIRECT_ATTACK"))
             Speak(1, "我靠近你，你也会变弱。");
-        else if (_defenses == 2 && _allies[1].Unit is { Alive:true } priest && priest.Hp <= _relief!.GuardAttack)
-            Speak(0, "别再往前了。我看得见你。");
+        else if (_defenses == 2 && _watchTarget == 1 && _allies[0].Unit is { Alive:true } iron &&
+            ReliefSkillReady(iron) && FirstThreat() is { } hit && FatalFirstHit(hit))
+            Speak(0, "神无月，退到盾后。换我。");
         else if (Courier.Alive && drawn.Any(c => c.Definition.design_code == "TP-004") && Courier.Hp <= _relief!.StatueAttack)
             Speak(2, "要是我倒了，先把信送进去。");
     }

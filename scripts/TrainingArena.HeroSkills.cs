@@ -141,7 +141,12 @@ public partial class TrainingArena
 		if (changes.Count > 0) AddLog($"[color=ffe5a1]技能效果[/color] {string.Join("　", changes)}");
 		if (!ai)
 		{
-			if (_relief != null) { RecordReliefSkill(u, skill); RefreshReliefHud(); }
+			if (_relief != null)
+			{
+				RecordReliefSkill(u, skill);
+				BattleHint = $"{u.Name} · {def.SkillName(skill)}已施放{aimed}";
+				RefreshReliefHud();
+			}
 			_enemyIndex = -1;
 			foreach (var s in _enemies.Concat(_allies)) s.ClearActionPreview();
 			RefreshAll();
@@ -154,12 +159,14 @@ public partial class TrainingArena
 	}
 
 	// 每次普攻只拆分一次，各自结算自己的减伤和护盾。反伤和锦囊不转移。
+	private static int WardShare(int raw) => CardApi.Round(raw * .35f);
+
 	private static (UnitSlot? Guard, int Share) JadeWard(UnitState target, int raw, IEnumerable<UnitSlot> row)
 	{
 		if (!target.CountsForOutcome || raw <= 0) return (null, 0);
 		var guard = row.FirstOrDefault(s => s.Unit is { Alive: true, Id: "hero_role_5" } u &&
 			u.Id != target.Id && u.RuntimeInts.GetValueOrDefault("jade_turns") > 0);
-		return guard == null ? (null, 0) : (guard, CardApi.Round(raw * .35f));
+		return guard == null ? (null, 0) : (guard, WardShare(raw));
 	}
 
 	private UnitState? LinkWard(UnitState caster, bool ai) =>

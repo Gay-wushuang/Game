@@ -51,7 +51,6 @@ public partial class ReliefBattleSmoke : Node
         };
         _viewport = viewport;
         AddChild(viewport);
-        StoryRun.StartTraining();
         BattleScenarioSession.Clear();
         ReliefSession.Start();
         _arena = GD.Load<PackedScene>("res://scenes/training_arena.tscn").Instantiate<TrainingArena>();
@@ -78,12 +77,40 @@ public partial class ReliefBattleSmoke : Node
         var advice = Read<Label>("_forecast");
         Check(advice.Text.Contains("传令兵"), "首攻预告应指向传令兵");
         var openingCue = Read<Label>("_openingInstruction");
+        var lesson = Read<Label>("_lesson");
+        var turnPreview = Read<Label>("_turnPreview");
+        var endButton = _arena.GetNode<Button>("%EndTurnButton");
+        Control? Marker() => Read<Control?>("_openingTarget");
+        async Task HoverEnd(string expected, int hand, string shot)
+        {
+            int node = Branch;
+            string order = DeckOrder();
+            Move(endButton.GetGlobalRect().GetCenter(),false);
+            await Frame();
+            Check(turnPreview.IsVisibleInTree() && turnPreview.Text.Contains(expected) &&
+                turnPreview.Text.Contains($"弃掉 {hand} 张") && turnPreview.MouseFilter == Control.MouseFilterEnum.Ignore,
+                $"结束回合预告错误 {turnPreview.Visible} / {turnPreview.Text}");
+            Check(_viewport.GetVisibleRect().Encloses(turnPreview.GetGlobalRect()),"回合预告超出屏幕");
+            Check(advice.Text.Contains(expected=="致命" ? "传令兵" : expected), "结束回合时名条仍在预演未确认的牌");
+            if (Read<CardInstance?>("_pendingCard") != null)
+                Check(Read<Label>("_openingTitle").Text.Contains("尚未打出"), "结束回合时要同步撤下未确认的改选说明");
+            await Shot(shot);
+            Move(new Vector2(30,15),false);
+            await Frame();
+            Check(!turnPreview.Visible && node==Branch && order==DeckOrder(),"悬停离开后仍有预告或改变了实际战局");
+        }
         var battleInfo = Read<Button>("_battleInfo");
         Check(openingCue.Visible && openingCue.Text.Contains("重甲") &&
             !advice.Visible && !Read<PassiveGate>("_passiveGate").Visible &&
             _arena.GetNode<Button>("%EndTurnButton").IsVisibleInTree() &&
             _arena.GetNode<Button>("%LogButton").Visible == false, "首屏引导或界面减法未生效");
         await Shot("onboarding-first");
+        Check(Marker()==Tile(Card("TA-006")), "首轮箭头应指向可用的重甲");
+        await HoverEnd("致命",4,"turn-preview-danger");
+        Pick(ward);
+        var status = Read<Label>("_status");
+        Check(status.Text.Contains("先选我方") && status.SelfModulate.A>0 && Branch==opening,
+            "先点敌人时应能看见如何发起普攻");
         battleInfo.ButtonPressed = true;
         Check(!openingCue.Visible && advice.Visible && _arena.GetNode<Button>("%LogButton").Visible,"完整战况无法随时展开");
         battleInfo.ButtonPressed = false;
@@ -96,19 +123,29 @@ public partial class ReliefBattleSmoke : Node
         }
         Check(handTiles.Select(tile => tile.GetGlobalTransformWithCanvas()).SequenceEqual(handPositions),
             "鼠标扫过原来的牌位时，手牌的点击区域发生位移");
-        ClickCard(Card("TA-006"));
+        Move(Tile(Card("TA-006")).GetGlobalRect().GetCenter(),false);
+        await Frame();
+        Pointer(true); Pointer(false);
         await Frame();
         Check(handTiles.Select(tile => tile.GetGlobalTransformWithCanvas()).SequenceEqual(handPositions),
             "选牌时牌位发生位移");
-        Check(openingCue.Text.Contains("右下方"),"选择重甲后应指出目标");
+        Check(openingCue.Text.Contains("右下方") && Marker()==courier,"选择重甲后应指出目标");
+        Pick(ward);
+        Check(status.SelfModulate.A > 0 && status.Text.Contains("下方同伴") && Marker()==courier &&
+            Read<int>("_ap")==5 && Branch==opening,"误点敌人应保留选牌并说明正确目标");
+        Move(new Vector2(30,15),false);
         Check(courier.GetNode<Button>("%InteractionArea").MouseDefaultCursorShape == Control.CursorShape.PointingHand &&
             ward.GetNode<Button>("%InteractionArea").MouseDefaultCursorShape == Control.CursorShape.Forbidden,
             "重甲的可选同伴与无效敌方目标没有区分");
         await Shot("combat-target-shield");
         Pick(courier);
         Check(openingCue.Text.Contains("再点传令兵") && openingCue.Text.Contains("改打神无月") &&
+            Read<Label>("_openingTitle").Text.Contains("AP 5 → 4") &&
             Branch==opening,"预览应解释改选并提示确认，同时保留选择权");
         await Shot("onboarding-preview");
+        await HoverEnd("传令兵",4,"turn-preview-unconfirmed");
+        Check(turnPreview.Text.Contains("取消未确认") && turnPreview.Text.Contains("致命") &&
+            advice.Text.Contains("改选") && advice.Text.Contains("神无月"),"预览不能当成已出的牌，移开后应恢复原试算");
         var cancel = Read<Button>("_cancelAction");
         Check(cancel.Visible, "选牌后应显示取消选择");
         await RightClickAt(Tile(Card("TA-006")));
@@ -145,8 +182,11 @@ public partial class ReliefBattleSmoke : Node
         await DragShieldTo(courier);
         Check(courier.Unit!.ShieldPoints == 4 && Read<int>("_ap") == 4 && !Player.Hand.Any(c=>c.Definition.design_code=="TA-006"),
             "拖动重甲到传令兵应通过正式投牌交互完成结算");
-        Check(openingCue.Text.Contains("未打出的手牌会弃掉"),"结束首轮前应说明手牌去向");
+        Check(openingCue.Text.Contains("未打出的手牌会弃掉") && openingCue.Text.Contains("16 → 3") &&
+            Read<Label>("_openingTitle").Text.Contains("神无月替传令兵接防") && Read<int>("_defenses")==0,
+            "结束首轮前应说明谁接防、血量代价与手牌去向，且不提前记数");
         await Shot("onboarding-after");
+        await HoverEnd("神无月",3,"turn-preview-covered");
         int armored = Branch;
         await EndTurn();
         int guarded = Branch;
@@ -154,6 +194,15 @@ public partial class ReliefBattleSmoke : Node
             !_arena.GetNode<Control>("%CommanderOverview").Visible && Read<CombatSpeech>("_speech").ActiveCount <= 2 &&
             priest.GetNode<Control>("Caption").IsVisibleInTree(), "第二轮应保留简明战况和生命条，并合并重复首攻");
         await Shot("combat-round-two");
+        Check(Marker()==iron && lesson.Text.Contains("嘲讽") && lesson.Text.Contains("3 血"),
+            "神无月遇到致命首攻时，应先指向就绪的荆铁");
+        Pick(iron);
+        await Frame();
+        Check(Marker()==iron.GetNode<Button>("%ContextSkillButton") && lesson.Text.Contains("按 Q"),
+            "点荆铁后应从角色移到技能键");
+        await Shot("cover-skill");
+        await RightClickAt(iron);
+        Check(Marker()==iron,"放下技能选择后标记未还原");
         await Restore(opening);
         await PlayOn("TA-003", courier);
         Check(courier.Unit!.Hp == 15 && Read<int>("_ap") == 4 && advice.Text.Contains("神无月"),
@@ -185,6 +234,8 @@ public partial class ReliefBattleSmoke : Node
         Check(courier.Unit?.Alive != true && iron.Unit!.Hp == 60 && priest.Unit!.Hp == 16 && !_battle.IsFinished,
             "未干预时应仅传令兵倒下，不应触发额外救援或结束战斗");
         int fallen = Branch;
+        Check(Marker()==Read<Button>("_treeButton") && lesson.Text.Contains("继续"),"减员后应能继续或回溯");
+        await Shot("guide-fallen");
         await Restore(opening);
         Check(courier.Unit is { Hp: 12, MaxHp: 20 } && _battle.PlayerUnits.Contains(courier.Unit)
             && DeckOrder() == original, "回到起手未恢复传令兵和原牌序");
@@ -201,6 +252,9 @@ public partial class ReliefBattleSmoke : Node
         await WaitUntil(()=>Read<CombatSpeech>("_speech").ActiveCount>0, "预览改选时的教学气泡");
         Check(Branch==opening && Read<int>("_ap")==5 && !Resolving,"教学气泡不能锁定操作或代打");
         await Shot("tutor-shield");
+        Pick(iron);
+        Check(Read<CombatSpeech>("_speech").ActiveCount==0,"换人后上一手的教学气泡没有撤下");
+        Pick(courier);
         Pick(courier);
         await Settled("重甲");
         Check(Branch != opening && courier.Unit!.ShieldPoints == 4 && Read<int>("_ap") == 4, "传令兵未获得 4 点护盾");
@@ -212,6 +266,9 @@ public partial class ReliefBattleSmoke : Node
         await Shot("covered");
         await UseFirstSkill(iron);
         Check(Read<int>("_defenses") == 2 && advice.Text.Contains("荆铁"), "嘲讽后预告应改选荆铁，出手前不应记数");
+        Check(lesson.Text.Contains("荆铁将替神无月") && lesson.Text.Contains("三人活下来") && Marker()==null,
+            $"嘲讽后应提示双人接防的实际条件，当前为 {lesson.Text}");
+        await Shot("cover-ready");
         await EndTurn();
         Check(Read<int>("_defenses") == 3 && _battle.Outcome == BattleOutcome.PlayerVictory &&
             Read<string>("_route") == "双人岗哨", "加盾转移再嘲讽应在两次真实接防后完成换防");
@@ -226,8 +283,13 @@ public partial class ReliefBattleSmoke : Node
 
         // 不带盾也可以反击。门卫剩余 6 血，传令兵正好击倒他，但反伤让圣像可以斩杀传令兵。
         await PlayOn("TA-005", ward);
-        Check(ward.Unit!.Hp == 6, "暴力手段应将门卫打到 6 血");
-        Pick(courier); Check(!courier.GetNode<Button>("%ContextSkillButton").Visible, "传令兵不能显示空白技能"); Pick(ward);
+        Check(ward.Unit!.Hp == 6 && Marker()==courier && openingCue.Text.Contains("反伤"),
+            "门卫剩 6 血时应提示传令兵预览反伤");
+        await Shot("guide-strike");
+        Pick(courier);
+        Check(Marker()==ward && !courier.GetNode<Button>("%ContextSkillButton").Visible && !openingCue.Text.Contains("技能"),
+            "传令兵不能显示空白技能或引导玩家寻找不存在的技能");
+        Pick(ward);
         Check(courier.DisplayText.Contains("12 → 9") && ward.DisplayText.Contains("6 → 0"),
             $"斥候克制先锋的普攻预览错误 {courier.DisplayText} / {ward.DisplayText}");
         Check(advice.Text.Contains("圣像") && advice.Text.Contains("传令兵") && ward.Unit.Hp == 6 && courier.Unit!.Hp == 12,
@@ -238,6 +300,13 @@ public partial class ReliefBattleSmoke : Node
         Check(ward.Unit?.Alive != true && courier.Unit is { Hp: 9, HasAttackedThisTurn: true }
             && Read<int>("_ap") == 3, "门卫击倒或传令兵的反伤、出手次数、费用错误");
         int afterStrike = Branch;
+        Check(Marker()==Tile(Card("TP-009")) && openingCue.Text.Contains("背刺"),
+            "斥候破阵后圣像能击倒传令兵，提示应随进攻路线转向伏牌");
+        await Shot("guide-redirect");
+        Pick(courier); Pick(statue);
+        Check(statue.DisplayText.Length==0 && courier.DisplayText.Length==0 && openingCue.Text.Contains("不能再普攻")
+            && Branch==afterStrike,"已经普攻过的传令兵不应预演无法执行的攻击");
+        Escape(_viewport);
         await SetPassive("TP-009");
         int held = Branch;
         Check(held != afterStrike && _battle.Passives.Single().Card.InstanceId == backstab && Read<int>("_ap") == 3,
@@ -410,6 +479,8 @@ public partial class ReliefBattleSmoke : Node
     {
         Press(_arena.GetNode<Button>("%EndTurnButton"));
         await WaitUntil(() => Read<object?>("_reliefPick") != null, "背刺等待点选接防者");
+        Check(Read<Label>("_lesson").Visible != Read<Label>("_openingInstruction").Visible,
+            "背刺改向只需显示一条接防操作提示");
         Check(!_arena.GetChildren().OfType<Window>().Any(w => w.Visible), "背刺接防应在战场直接点选");
         if (shot != null) await Shot(shot);
         await Delay(.1);

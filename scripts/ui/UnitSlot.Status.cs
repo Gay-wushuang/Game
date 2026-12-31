@@ -11,6 +11,7 @@ public partial class UnitSlot
     private BattleFeedbackProfile _statusProfile = null!;
     private Control _statusStrip = null!;
     private bool _showingFeedback;
+    internal (string? Label, string? Detail) Threat { get; set; }
     private int MarkFontSize => Mathf.Clamp(_statusProfile.mark_font_size, 14, 20);
 
     private void CreateStatusStrip()
@@ -67,6 +68,8 @@ public partial class UnitSlot
         }
 
         // 只读取公开效果。未翻开的伏牌、敌方技能、冷却及未识别的运行时键均不展示。
+        if (!Enemy && Threat is (string risk, string explanation))
+            Mark("threat", Effect.Damage, risk, explanation);
         var stats = unit.RuntimeInts;
         if (_heroActionsRestricted) Mark("cage", Effect.Control, "囚笼", "本阶段禁用普攻和主动技能，仍可打牌和设伏");
         Timed("silence", Effect.Control, "沉默", unit.CeasefireTurns);

@@ -55,7 +55,7 @@ public partial class LabUi : Control
         _branches = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         _branches.AddThemeConstantOverride("separation", 22);
         scroll.AddChild(_branches);
-        _message = PeripheralLayout.Label("研发仅在故事模式和训练场生效。", 20, Muted);
+        _message = PeripheralLayout.Label("研发仅在普通训练对局生效。", 20, Muted);
         _message.Name = "ResearchMessage";
         layout.AddChild(_message);
 

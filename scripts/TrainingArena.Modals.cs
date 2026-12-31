@@ -11,7 +11,7 @@ public partial class TrainingArena
 	{
 		var settings = N<AcceptDialog>("SettingsDialog");
 		var options = settings.GetNode<VBoxContainer>("Settings");
-		settings.Title = StoryRun.IsTraining && _scenario == null ? "训练场设置" : "战斗设置";
+		settings.Title = _scenario == null ? "训练场设置" : "战斗设置";
 		settings.OkButtonText = "继续战斗";
 		options.AddThemeConstantOverride("separation", 12);
 		var motion = N<CheckButton>("ReducedCardMotion");
@@ -65,7 +65,7 @@ public partial class TrainingArena
 		var reset = N<Button>("ResetButton");
 		options.MoveChild(reset, options.GetChildCount() - 1);
 		AcademyStyle.Button(reset, compact: true, destructive: true);
-		if (!StoryRun.IsTraining || _scenario != null) reset.Text = "重新开始本场";
+		if (_scenario != null) reset.Text = "重新开始本场";
 		if (_scenario != null) AcademyStyle.Button(N<Button>("SaveExitButton"), compact: true, destructive: true);
 
 		var log = N<AcceptDialog>("LogDialog");

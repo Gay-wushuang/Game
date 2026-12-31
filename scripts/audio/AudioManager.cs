@@ -154,7 +154,8 @@ public partial class AudioManager : Node
 
     // 播放音效：首次使用加载并缓存；从 12 路池中挑空闲播放器（全忙则轮换抢占）；
     // pitchScale 限制在 0.5~2.0（变调用）；volumeScale 为线性音量比例（0~1，悬停音效用 0.5 降一半）。
-    public void PlaySfx(GameSfx sound, float pitchScale = 1f, float volumeScale = 1f)
+    // fromPosition 指定音效采样的起播秒数，用于将瞬态对齐画面。
+    public void PlaySfx(GameSfx sound, float pitchScale = 1f, float volumeScale = 1f, float fromPosition = 0f)
     {
         if (DisplayServer.GetName() == "headless") return; // 无头测试环境不发声
         if (!SfxPaths.TryGetValue(sound, out var path)) return;
@@ -169,7 +170,7 @@ public partial class AudioManager : Node
         player.Stream = stream;
         player.PitchScale = Mathf.Clamp(pitchScale, .5f, 2f);
         player.VolumeDb = Mathf.LinearToDb(Mathf.Clamp(volumeScale, 0f, 1f)); // 每次播放前显式设置，防池复用残留音量
-        player.Play();
+        player.Play(fromPosition);
     }
 
     // 按英雄职业播放对应攻击音效

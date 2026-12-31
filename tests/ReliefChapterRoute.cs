@@ -17,17 +17,24 @@ public partial class ReliefBattleSmoke
             "转场先呈现无分割线的我方全景，手牌暂不入场");
         if (watchArrival)
         {
+            Check(arrival.Shot.Style==BattleCameraDirector.EntranceStyle.Ambush,"书库应使用伏击预设");
             await Shot("arrival-study",0);
             int initial = Branch;
             _arena.GetNode<Button>("%EndTurnButton").EmitSignal(Button.SignalName.Pressed);
             await Frame();
             Check(Branch==initial && Read<int>("_turn")==1,"开场期间不能误结束回合");
-            await WaitUntil(()=>arrival.Reveal>=.28f && arrival.Playing,"敌人从上方切入");
-            Check(arrival.Reveal<1 && arrival.PanelReveal==0,"横线揭幕时不应出现敌方竖分镜");
+            await WaitUntil(()=>arrival.Reveal>=.28f && arrival.Playing,"横线落下时露出书库内侧");
+            Check(arrival.Reveal<1 && arrival.Shot.AllySeams is >0 and <1 &&
+                arrival.Shot.AllySeam(1)<arrival.Shot.AllySeams && arrival.Shot.EnemySeams==0 &&
+                arrival.Shot.EnemyOpacity==0,"横线下降期间只展开我方竖分镜，上方先露空景");
             await Shot("arrival-slice",0);
+            await WaitUntil(()=>arrival.Shot.EnemySeams>0,"敌方竖线与敌人同时切入");
+            Check(arrival.Reveal==1 && arrival.Shot.EnemySeams==1 && arrival.Shot.EnemyOpacity==1 &&
+                arrival.Shot.Impact>0 && arrival.PanelReveal==0,"伏击落线时敌方直接入画，短停后才收稳");
             await WaitUntil(()=>arrival.PanelReveal>=.36f,"斜向竖分镜切开，镜头推近敌人");
-            Check(arrival.Playing && arrival.Reveal==1 && !_arena.GetNode<HandFan>("%Hand").Visible,
-                "敌方分镜定位期间不应发牌");
+            Check(arrival.Playing && arrival.Reveal==1 && arrival.Shot.EnemySeams>0 &&
+                arrival.Shot.EnemyOpacity>0 && !_arena.GetNode<HandFan>("%Hand").Visible,
+                "敌方随分镜入画，镜头定位期间不应发牌");
             await Shot("arrival-focus",0);
             await WaitUntil(()=>!arrival.Playing,"正常播放至战斗");
         }
@@ -60,7 +67,22 @@ public partial class ReliefBattleSmoke
         Check(guardian.Unit is { Id:"archive_warder", ShieldPoints:0 } && scribe.Unit is { Id:"archive_scribe",Hp:70 } &&
             allies[2].Unit?.Hp == 17 && _arena.RequiresHeroDeployment(),"接防与斥候破阵没有带入书库");
         await Delay(.4);
+        float EyeHeight(UnitSlot slot)
+        {
+            var sprite = slot.GetNode<TextureRect>("%CharacterSprite");
+            var hero = (HeroDefinition)slot.Unit!.Definition!;
+            return sprite.GlobalPosition.Y + sprite.Size.Y * hero.portrait_eye_y;
+        }
+        Check(Mathf.Abs(EyeHeight(allies[1])-EyeHeight(allies[0])) < allies[0].Size.Y*.2f,
+            "书库分镜应按实际可见轮廓取景，微透明边缘不应把神无月推到手牌后");
         await Shot("library");
+        Check(Read<Control>("_openingTarget")==_arena.GetNode<Button>("%HeroBag") &&
+            Read<Label>("_exitTag").Text.Contains("10") && Read<Label>("_ledgerTag").Text.Contains("名册"),
+            "书库应显示待命英雄与两条路线的实际收益");
+        ClickCard(Card("TA-023"));
+        Check(Read<Label>("_lesson").Text.Contains("尚无绑定") && Read<Control?>("_openingTarget")==null,
+            "未施放共衰时不应提示直接断开绑定，也不应继续指向援军");
+        Escape(_viewport);
         // 不出牌也不放援军，保留误判和挨打的后果。
         await EndTurn();
         Check(Read<int>("_turn")==2 && _arena.RequiresHeroDeployment() && fan.Unit==null, "引导不应强迫部署");
@@ -68,10 +90,13 @@ public partial class ReliefBattleSmoke
         var bag = Read<List<HeroCardInstance>>("_heroBag");
         _arena.SelectHero(bag.Single());
         await Frame();
+        Check(Read<Control?>("_openingTarget")==null && Read<Label>("_lesson").Text.Contains("空格"),
+            "选中椿偶后应将注意力转向部署空位");
         Pick(fan);
         await Settled("部署在第五格");
         Check(fan.Unit is { Id:"hero_role_2",Alive:true } && !_arena.RequiresHeroDeployment(), "部署或战局树记录错误");
         await Shot("fan-arrives");
+        Check(EyeHeight(fan) < fan.GlobalPosition.Y + fan.Size.Y*.45f, "椿偶的牵线将眼睛挤到名条下方");
         int deployed = Branch;
         await Restore(library);
         Check(_arena.RequiresHeroDeployment() && fan.Unit==null,"部署回溯未还原待命");
@@ -120,6 +145,7 @@ public partial class ReliefBattleSmoke
             enemies[1].Unit is { Id:"archive_regent",ShieldPoints:0 } && fan.Unit!.Attack==growth,"名册线、生命或追兵错误");
         await Delay(.45);
         await Shot("bell");
+        Check(Read<Label>("_lesson").Text.Contains("每轮"),"进入钟楼时应提醒敌方可以使用锦囊");
         int tower = Branch;
         // 第一回合需要两人集火追兵。
         await Strike(allies[0],enemies[0]);

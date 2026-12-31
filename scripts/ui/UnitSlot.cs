@@ -240,7 +240,7 @@ public partial class UnitSlot : Control
     private static Texture2D? ResolvePortrait(UnitState unit)
     {
         // 召唤物不会分配英雄或怪物定义，续战时也通过同一个 ID 恢复。
-        if (unit.Id == "summon_rabbit") return GD.Load<Texture2D>("res://assets/art/monsters/rabbit_battle.png");
+        if (unit.Id == "summon_rabbit") return GD.Load<Texture2D>("res://assets/art/monsters/rabbit_battle_flat_cel.png");
         if (unit.Definition is not HeroDefinition hero) return unit.Definition?.artwork;
         // 退场收拢期间也保持同一张特写。未配置半身像的英雄沿用五姿态小图。
         if (hero.battle_portrait != null) return hero.battle_portrait;

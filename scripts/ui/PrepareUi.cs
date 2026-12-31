@@ -54,7 +54,7 @@ public partial class PrepareUi : Control
     {
         foreach (var child in GetChildren().OfType<Control>()) child.Hide();
         var title = CollectionOnly ? "招募大厅" : _editing == null ? "战前准备" : "编辑卡组";
-        var subtitle = CollectionOnly ? "学院收藏" : _editing == null ? StoryRun.CurrentStage?.Name ?? BattleScenarioSession.Current?.Name ?? "训练场" :
+        var subtitle = CollectionOnly ? "学院收藏" : _editing == null ? BattleScenarioSession.Current?.Name ?? "训练场" :
             $"从 {_heroes.Count} 名英雄中选 {TrainingContent.TeamSize} 人，另选 10 张主动锦囊和 5 张被动锦囊";
         var landscape = CollectionOnly ? "recruit" : _editing != null ? "training" : AcademyArt.Encounter();
         var layout = PeripheralLayout.Build(this, title, subtitle, CollectionOnly ? "recruit" : "deck", landscape);
@@ -64,7 +64,7 @@ public partial class PrepareUi : Control
         var panel = PeripheralLayout.Panel(body);
         var sidebar = new VBoxContainer();
         panel.AddChild(sidebar);
-        var training = !CollectionOnly && _editing == null && StoryRun.IsTraining && BattleScenarioSession.Current == null;
+        var training = !CollectionOnly && _editing == null && BattleScenarioSession.Current == null;
         if (CollectionOnly)
             sidebar.AddChild(PeripheralLayout.Label($"已收录 {_heroes.Count} 名英雄、{_owned.Count}/{_cards.Count} 张锦囊", 22, Colors.White));
         else if (_editing == null)
@@ -82,13 +82,6 @@ public partial class PrepareUi : Control
             picker.ItemSelected += index => { SetSelectedDeck(presets[(int)index]); RefreshCards(); };
             sidebar.AddChild(picker);
             if (training) AddTrainingOpponent(sidebar);
-            if (StoryRun.CurrentStage is { } stage)
-            {
-                var foes = stage.Enemies.Select(MonsterDefinition.ForPath).GroupBy(enemy => enemy.display_name.ToString())
-                    .Select(group => $"{group.Key} ×{group.Count()}");
-                sidebar.AddChild(PeripheralLayout.Label("敌方 · " + string.Join("、", foes), 20, new Color(.91f, .72f, .74f)));
-                sidebar.AddChild(PeripheralLayout.Label(stage.Recommendation, 19, new Color(.76f, .79f, .84f)));
-            }
         }
         else
         {
@@ -190,7 +183,7 @@ public partial class PrepareUi : Control
         FitCardColumns();
 
         if (CollectionOnly) return;
-        _start.Reparent(training ? TrainingActions(layout) : layout, false);
+        _start.Reparent(layout, false);
         _start.Text = training ? "自由训练 · AI" : _editing == null ? "开始战斗" : "保存卡组";
         _start.CustomMinimumSize = new Vector2(260, 64);
         _start.SizeFlagsHorizontal = SizeFlags.ShrinkEnd;
@@ -227,35 +220,6 @@ public partial class PrepareUi : Control
             UpdateCount();
         };
         sidebar.AddChild(picker);
-    }
-
-    private HBoxContainer TrainingActions(VBoxContainer layout)
-    {
-        var actions = new HBoxContainer();
-        actions.AddThemeConstantOverride("separation", 22);
-        layout.AddChild(actions);
-        var note = PeripheralLayout.Label("三战相连　·　可选教学气泡　·　跨战回溯", 19, AcademyStyle.Paper);
-        note.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        note.SizeFlagsVertical = SizeFlags.ShrinkCenter;
-        note.HorizontalAlignment = HorizontalAlignment.Right;
-        actions.AddChild(note);
-        var relief = new Button
-        {
-            Name = "ReliefButton", Text = "第一章 · 换防", CustomMinimumSize = new Vector2(280, 64),
-            TooltipText = "用每战的教学牌组重玩第一章，保留常规出战卡组。",
-            FocusMode = FocusModeEnum.All
-        };
-        AcademyStyle.Button(relief, accent: AcademyStyle.Gold);
-        AcademyStyle.Icon(relief, "story", AcademyStyle.DialogIcon);
-        actions.AddChild(relief);
-        relief.Owner = this;
-        relief.UniqueNameInOwner = true;
-        relief.Pressed += () =>
-        {
-            ReliefSession.Start();
-            SceneRouter.Instance.LoadAndEnter(SceneRouter.Scenes.Battle);
-        };
-        return actions;
     }
 
     private void FitCardColumns()
@@ -400,7 +364,7 @@ public partial class PrepareUi : Control
             !valid ? $"还需 {10 - active} 张主动、{5 - passive} 张被动" :
             nameMissing ? "请输入卡组名称" : "牌组符合出战条件";
         _validation.TooltipText = "";
-        if (_editing == null && StoryRun.IsTraining && BattleScenarioSession.Current == null && valid)
+        if (_editing == null && BattleScenarioSession.Current == null && valid)
         {
             var catalog = TrainingContent.Catalog();
             var roster = catalog.ResolveTeam(_team).ToArray();

@@ -7,7 +7,7 @@ using System.Threading.Tasks;
 public partial class TrainingArena
 {
 	// 故事、挑战和竞技场沿用关卡规则与原有选牌逻辑。稻草人由 EnemyPhase 跳过。
-	private bool IsTrainingDuel => StoryRun.IsTraining && _scenario == null && !N<CheckButton>("DummyMode").ButtonPressed;
+	private bool IsTrainingDuel => _scenario == null && !N<CheckButton>("DummyMode").ButtonPressed;
 
 	internal static int TrainingFatigue(int round) => 2 * Math.Max(0, round - 20);
 
@@ -164,7 +164,7 @@ public partial class TrainingArena
 
 	private async Task PlayTrainingAiTurn(int cardsLeft = 2)
 	{
-		int attacksLeft = await UseTrainingSkills(_turn <= 4 ? 1 : 2);
+		int attacksLeft = await UseTrainingSkills(StandardAttackLimit);
 		// 两张牌允许升星、增攻、进攻形成配合。普攻基础次数仍限制在部署期一次，之后两次。
 		// 部署阶段已打出的锦囊由调用方预先扣除。
 		var tried = new HashSet<CardInstance>();

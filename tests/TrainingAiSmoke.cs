@@ -19,7 +19,6 @@ public partial class TrainingAiSmoke : Node
         try
         {
             Engine.TimeScale = 4;
-            StoryRun.StartTraining();
             BattleScenarioSession.Clear();
             _arena = GD.Load<PackedScene>("res://scenes/training_arena.tscn").Instantiate<TrainingArena>();
             AddChild(_arena);

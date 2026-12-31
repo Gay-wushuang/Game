@@ -1,4 +1,6 @@
 using Godot;
+using System.Collections.Generic;
+using System.Linq;
 
 // The landscape is continuous under the HUD, the angled gutter and all portraits.
 public partial class BattleDecoration : Control
@@ -17,12 +19,17 @@ public partial class BattleDecoration : Control
     private HandFan _hand = null!;
     private Tween? _intro;
     private float _cut, _shade;
-    private Texture2D? _enemyLandscape;
+    private Texture2D? _storyLandscape, _enemyLandscape;
+    private IReadOnlyList<UnitSlot>? _storyEnemies;
     private bool _arrival;
 
-    internal void SetEnemyLandscape(Texture2D landscape)
+    internal void SetStoryScenery(Texture2D allies, Texture2D enemies, IReadOnlyList<UnitSlot> slots)
     {
-        _enemyLandscape = landscape;
+        if (_storyEnemies == null)
+            foreach (var slot in slots) slot.ItemRectChanged += QueueRedraw;
+        _storyEnemies = slots;
+        _storyLandscape = allies;
+        _enemyLandscape = enemies;
         QueueRedraw();
     }
 
@@ -74,38 +81,41 @@ public partial class BattleDecoration : Control
     {
         if (_cut <= 0 || Size.X <= 0 || _field.Size.Y <= 0) return;
         var w = Size.X;
-        var h = Size.Y;
         float center = _field.GlobalPosition.Y - GlobalPosition.Y + _field.Size.Y / 2;
         float rise = Rise(_field.Size.Y / 2);
-        if (_enemyLandscape != null)
+        if (_storyLandscape != null && _enemyLandscape != null && _storyEnemies != null)
         {
-            // 同一地点的另一侧用独立取景。上面的背景跟着敌阵的斜线裁切。
-            var points = new Vector2[] { Vector2.Zero, new(w,0), new(w,center-rise), new(0,center+rise) };
-            var strip = new Vector2(w,center+rise);
-            var sample = EnemyScenerySample(strip,_enemyLandscape);
-            var uvs = System.Array.ConvertAll(points, point =>
-                sample.Position + point/strip*sample.Size);
-            DrawColoredPolygon(points,EnemySceneryTint,uvs,_enemyLandscape);
+            float BelowCut(Vector2 point) => point.Y - (center+rise-2*rise*point.X/w);
+            BattleCameraDirector.DrawMasked(this,_storyLandscape,new Rect2(Vector2.Zero,Size),
+                BattleCameraDirector.AllySample(Size,_storyLandscape,1),new Color("adb5ca"),BelowCut);
+            var panels = _storyEnemies.Where(slot => slot.Unit is {Alive:true}).ToArray();
+            var seams = BattleCameraDirector.Seams(this,panels);
+            BattleCameraDirector.DrawEnemyScenery(this,_enemyLandscape,new Rect2(0,0,w,center+rise),
+                seams,_ => 1,point => -BelowCut(point));
         }
-        var clear = new Color(Ink, 0);
-        Color Tint(string color, float alpha) => new(new Color(color), alpha * _shade);
-        void Fade(float y0, float y1, Color a, Color b) =>
-            DrawPolygon([new(0,y0),new(w,y0),new(w,y1),new(0,y1)], [a,a,b,b]);
-        Fade(0, h*.21f, Tint("11152b",.42f), clear);
-        // 下沿的渐变跟随手牌，叠在角色与背景之上。
-        foreach (var left in new[]{true,false})
-        {
-            var x = left ? 0 : w;
-            var tip = x + (left ? 1 : -1) * w * .28f;
-            var shade = Tint("081426",left ? .6f : .43f);
-            DrawPolygon([new(x,0),new(tip,0),new(tip,h),new(x,h)], [shade,clear,clear,shade]);
-        }
-
+        DrawSceneryShade(this,_shade);
         if (_arrival) return;
         var from = new Vector2(-2,center+rise);
         var to = from.Lerp(new(w+2,center-rise),_cut);
         DrawLine(from,to,Ink,Gutter+7,true);
         DrawLine(from,to,Paper,Gutter,true);
+    }
+
+    internal static void DrawSceneryShade(Control layer, float strength)
+    {
+        if (strength <= 0) return;
+        float w = layer.Size.X, h = layer.Size.Y;
+        var clear = new Color(Ink,0);
+        Color Tint(string color, float alpha) => new(new Color(color),alpha*strength);
+        var top = Tint("11152b",.42f);
+        layer.DrawPolygon([new(0,0),new(w,0),new(w,h*.21f),new(0,h*.21f)], [top,top,clear,clear]);
+        foreach (var left in new[]{true,false})
+        {
+            var x = left ? 0 : w;
+            var tip = x + (left ? 1 : -1) * w * .28f;
+            var shade = Tint("081426",left ? .6f : .43f);
+            layer.DrawPolygon([new(x,0),new(tip,0),new(tip,h),new(x,h)], [shade,clear,clear,shade]);
+        }
     }
 
     public static void AddHandShade(Control battlefield)

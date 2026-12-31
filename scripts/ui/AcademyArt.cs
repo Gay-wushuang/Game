@@ -75,15 +75,9 @@ internal static class AcademyArt
         return image;
     }
 
-    internal static string Chapter(int chapter) => chapter switch
-    {
-        1 => "forest", 2 => "archive", 3 => "orbit", _ => "academy",
-    };
-
     internal static string Encounter()
     {
         if (ReliefSession.Active) return ReliefArt.Landscape(1);
-        if (StoryRun.CurrentStage is { } stage) return Chapter(stage.ChapterId);
         if (BattleScenarioSession.Current is { } scenario)
             return scenario.ReturnScene == SceneRouter.Scenes.Arena ? "arena" : "archive";
         return "training";

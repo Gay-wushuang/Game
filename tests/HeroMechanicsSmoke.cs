@@ -31,7 +31,6 @@ public partial class HeroMechanicsSmoke : Node
         int code = 0;
         try
         {
-            StoryRun.StartTraining();
             BattleScenarioSession.Clear();
             _arena = GD.Load<PackedScene>("res://scenes/training_arena.tscn").Instantiate<TrainingArena>();
             AddChild(_arena);

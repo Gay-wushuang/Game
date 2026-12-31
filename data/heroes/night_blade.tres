@@ -1,11 +1,11 @@
 [gd_resource type="Resource" script_class="HeroDefinition" load_steps=3 format=3]
 [ext_resource type="Script" path="res://scripts/data/HeroDefinition.cs" id="1"]
-[ext_resource type="Texture2D" path="res://assets/art/heroes/hero_role_2/hero_role_2_portrait_keyed.png" id="2_portrait"]
+[ext_resource type="Texture2D" path="res://assets/art/heroes/hero_role_2/hero_role_2_portrait_flat_cel.png" id="2_portrait"]
 [resource]
 script = ExtResource("1")
 artwork = ExtResource("2_portrait")
 battle_portrait = ExtResource("2_portrait")
-portrait_center_x = 0.469
+portrait_center_x = 0.455
 portrait_eye_y = 0.212
 portrait_zoom = 1.0
 portrait_bleed_top = true
